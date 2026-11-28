@@ -48,13 +48,31 @@ pub fn updates_dir() -> PathBuf {
     }
 }
 
-/// The exe is the installed copy in {localappdata}\Programs\Voxa (never a build in target\).
+/// The exe is the installed copy: on Windows in {localappdata}\Programs\Voxa, on a Mac inside a
+/// Voxa.app in /Applications or ~/Applications (never a build in target\). The Mac check was
+/// missing: LOCALAPPDATA doesn't exist there, so every Mac update was refused as "not installed".
 fn installed_copy() -> bool {
     if std::env::var_os("VOXA_DATA").is_some() {
         return false;
     }
-    let (Ok(exe), Ok(local)) = (std::env::current_exe(), std::env::var("LOCALAPPDATA")) else { return false };
+    let Ok(exe) = std::env::current_exe() else { return false };
+    if cfg!(target_os = "macos") {
+        let home = std::env::var("HOME").unwrap_or_default();
+        return is_installed_mac_path(&exe.to_string_lossy(), &home);
+    }
+    let Ok(local) = std::env::var("LOCALAPPDATA") else { return false };
     is_installed_path(&exe, Path::new(&local))
+}
+
+/// A Mac exe path is the installed copy: /Applications/Voxa.app/Contents/MacOS/<exe>, or the same
+/// under the user's ~/Applications. Plain strings, so it is tested on every platform.
+fn is_installed_mac_path(exe: &str, home: &str) -> bool {
+    let Some((app, name)) = exe.rsplit_once("/Contents/MacOS/") else { return false };
+    if name.contains('/') {
+        return false;
+    }
+    let user = format!("{}/Applications/Voxa.app", home.trim_end_matches('/'));
+    app == "/Applications/Voxa.app" || (!home.is_empty() && app == user)
 }
 
 fn is_installed_path(exe: &Path, local: &Path) -> bool {
@@ -1372,6 +1390,19 @@ mod tests {
         assert_eq!(UpdateState::load(&dir.join("missing")), UpdateState::default());
     }
 
+    #[test]
+    fn a_mac_copy_in_applications_counts_as_installed_so_it_can_update() {
+        assert!(is_installed_mac_path("/Applications/Voxa.app/Contents/MacOS/voxa-desktop", "/Users/a"));
+        assert!(is_installed_mac_path("/Users/a/Applications/Voxa.app/Contents/MacOS/voxa-desktop", "/Users/a"));
+        assert!(!is_installed_mac_path("/Users/a/Downloads/Voxa.app/Contents/MacOS/voxa-desktop", "/Users/a"), "run from Downloads");
+        assert!(!is_installed_mac_path("/Volumes/Voxa/Voxa.app/Contents/MacOS/voxa-desktop", "/Users/a"), "run from the disk image");
+        assert!(!is_installed_mac_path("/Users/a/voxa/target/release/voxa-desktop", "/Users/a"), "a dev build");
+        assert!(!is_installed_mac_path("/Applications/Voxa.app/Contents/MacOS/sub/voxa-desktop", "/Users/a"));
+        assert!(!is_installed_mac_path("/Applications/Voxa.app/Contents/MacOS/voxa-desktop".replace("/Applications", "/x/Applications").as_str(), ""));
+    }
+
+    // Windows paths (drive letters, backslashes, case-insensitive): only meaningful on Windows.
+    #[cfg(windows)]
     #[test]
     fn only_the_installed_copy_counts_as_installed() {
         let local = Path::new(r"C:\Users\a\AppData\Local");
