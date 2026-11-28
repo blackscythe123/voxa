@@ -37,3 +37,56 @@ jobs:
       - uses: Swatinem/rust-cache@v2
       - name: Test the shared core (every crate except the Windows/macOS desktop app and sign-in window)
         run: cargo test --workspace --exclude voxa-desktop --exclude voxa-signin
+
+  # The Android app on every push, without any secret or approval: the real release build (R8,
+  # arm64) signed with a throwaway debug key (-Pvoxa.devRelease=true, never uploaded or published),
+  # its 6 MB size budget, and the on-device test suite compiled (it runs on an emulator only).
+  # The signed release build stays in android-release.yml, at an android-v* tag.
+  android:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      NDK_VERSION: "28.0.13004108"
+      CARGO_NDK_VERSION: "4.1.2"
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+          cache: gradle
+          cache-dependency-path: |
+            android/*.gradle.kts
+            android/app/build.gradle.kts
+            android/gradle/libs.versions.toml
+            android/gradle/wrapper/gradle-wrapper.properties
+      - name: Android NDK ${{ env.NDK_VERSION }}
+        run: |
+          set -euo pipefail
+          SDKM="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          (yes || true) | "$SDKM" --licenses > /dev/null
+          "$SDKM" --install "ndk;$NDK_VERSION" > /dev/null
+          [ -d "$ANDROID_HOME/ndk/$NDK_VERSION" ] || { echo "::error::NDK $NDK_VERSION did not install"; exit 1; }
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: android-check
+          cache-bin: true
+      - name: cargo-ndk ${{ env.CARGO_NDK_VERSION }}
+        run: |
+          set -euo pipefail
+          if ! cargo ndk --version 2>/dev/null | grep -qx "cargo-ndk $CARGO_NDK_VERSION"; then
+            cargo install cargo-ndk --version "$CARGO_NDK_VERSION" --locked
+          fi
+      - name: Release build (R8, arm64, test key) and the on-device tests compiled
+        working-directory: android
+        run: |
+          set -euo pipefail
+          chmod +x gradlew
+          ./gradlew --no-daemon assembleRelease assembleDebugAndroidTest -Pvoxa.devRelease=true -Pabis=arm64-v8a
+      - name: Size budget (arm64 release APK at most 6.0 MB)
+        run: python3 tools/lint/run.py --only android --require-apk --apk android/app/build/outputs/apk/release/app-arm64-v8a-release.apk
