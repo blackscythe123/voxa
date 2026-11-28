@@ -70,7 +70,9 @@ fn a_clock_jump_forward_does_not_delete_history() {
 }
 
 /// Cost of the whole-file read-modify-write every History::edit does (every take state change,
-/// every keyboard show), at 10k entries. Prints numbers; fails above a generous 150 ms.
+/// every keyboard show), at 10k entries. Prints numbers. The best of 3 edits (one slow disk flush
+/// is noise) must stay under 150 ms in a release build and 1 s in a debug build (CI runs debug,
+/// about 4x slower, on shared disks): it catches an edit becoming many times slower, not jitter.
 #[test]
 fn ten_thousand_entries_edit_cost() {
     let dir = tmp("big");
@@ -81,12 +83,18 @@ fn ten_thousand_entries_edit_cost() {
     }
     h.save().unwrap();
     let size = std::fs::metadata(dir.join("history.json")).unwrap().len();
-    let t = std::time::Instant::now();
-    History::edit(&dir, |h| (h.upsert(entry(1_900_000_000_000, "new")), ()));
-    let edit = t.elapsed();
+    let edit = (0..3u64)
+        .map(|k| {
+            let t = std::time::Instant::now();
+            History::edit(&dir, |h| (h.upsert(entry(1_900_000_000_000 + k, "new")), ()));
+            t.elapsed()
+        })
+        .min()
+        .unwrap();
     let t = std::time::Instant::now();
     let _ = History::edit(&dir, |h| (false, h.entries.len()));
     let read = t.elapsed();
     eprintln!("history.json {:.1} MB; one edit {edit:?}; one read-only edit {read:?}", size as f64 / 1e6);
-    assert!(edit.as_millis() < 150, "one edit took {edit:?}");
+    let limit = if cfg!(debug_assertions) { 1000 } else { 150 };
+    assert!(edit.as_millis() < limit, "one edit took {edit:?} (limit {limit} ms)");
 }
