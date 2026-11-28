@@ -45,7 +45,7 @@ def _command(text: str, start: int) -> tuple[str, int]:
 
 
 def check(ctx: Ctx) -> list[Violation]:
-    return check_latest(ctx) + check_version_sync(ctx) + check_icon_refresh(ctx) + check_splat_array(ctx)
+    return check_latest(ctx) + check_version_sync(ctx) + check_icon_refresh(ctx) + check_splat_array(ctx) + check_fetch_retry(ctx)
 
 
 SPLAT_IF = re.compile(r"\$(\w+)\s*=\s*if\s*\(")
@@ -176,4 +176,25 @@ def check_latest(ctx: Ctx) -> list[Violation]:
                 out.append(Violation("release-latest", rel, line, "Android release without --latest=false. Rule: Android GitHub releases "
                                      "never become the latest release, the desktop download links depend on it (docs/guardrails.md#7-release)",
                                      key=cmd.strip()[:120]))
+    return out
+
+
+def check_fetch_retry(ctx: Ctx) -> list[Violation]:
+    """release-fetch-retry: a workflow's feed read-back (fetch-check) runs inside a retry loop. Right
+    after `gh release upload --clobber` GitHub serves a 404 for a few seconds; 1.0.0's desktop and
+    Android feed jobs both failed on it and had to be rerun by hand."""
+    out = []
+    wf = ctx.root / ".github" / "workflows"
+    if not wf.is_dir():
+        return out
+    for f in sorted(wf.glob("*.y*ml")):
+        lines = f.read_text(encoding="utf-8", errors="replace").splitlines()
+        for i, line in enumerate(lines):
+            if "fetch-check --channel" in line and not line.lstrip().startswith("#"):
+                if not any(l.strip().startswith("for ") for l in lines[max(0, i - 3):i]):
+                    rel = f.relative_to(ctx.root).as_posix()
+                    out.append(Violation("release-fetch-retry", rel, i + 1,
+                                         "fetch-check runs once: right after the upload GitHub can answer 404 for a few "
+                                         "seconds. Rule: wrap it in a retry loop (for i in 1 2 3 4 5 6; ... sleep 10) "
+                                         "(docs/guardrails.md#7-release)", key=f"fetch-check {i}"))
     return out

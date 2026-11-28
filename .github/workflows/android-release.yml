@@ -346,4 +346,11 @@ jobs:
         run: gh release upload update-feed android.json --clobber --repo "$GITHUB_REPOSITORY"
 
       - name: Fetch it back through the client policy
-        run: cargo run -q --release -p voxa-update --features sign --bin voxa-update-tool -- fetch-check --channel android
+        # Right after `upload --clobber`, GitHub serves a 404 for a few seconds (the 1.0.0 run failed on it):
+        # retry for about a minute; a feed that stays unreadable still fails the job.
+        run: |
+          for i in 1 2 3 4 5 6; do
+            cargo run -q --release -p voxa-update --features sign --bin voxa-update-tool -- fetch-check --channel android && exit 0
+            echo "fetch-check attempt $i failed; retrying in 10 s"; sleep 10
+          done
+          exit 1
