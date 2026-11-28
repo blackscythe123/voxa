@@ -59,7 +59,8 @@ jobs:
           $v = (Select-String -Path Cargo.toml -Pattern '^version = "(.+)"').Matches[0].Groups[1].Value
           # voxa.iss refuses placeholder update keys. Untagged runs build a test installer that is
           # never published (it says "Updates are off in this build"); a tag never passes the flag.
-          $dev = if ($env:GITHUB_REF -like 'refs/tags/v*') { @() } else { @('/DAllowPlaceholderKeys') }
+          # Always a list (@(...)): `$x = if` makes one item a string, and @dev would splat it letter by letter.
+          $dev = @(if ($env:GITHUB_REF -notlike 'refs/tags/v*') { '/DAllowPlaceholderKeys' })
           & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" /Q /DAppVersion=$v @dev desktop\windows\voxa.iss
           if ($LASTEXITCODE -ne 0) { throw "ISCC failed" }
           Get-ChildItem target\dist

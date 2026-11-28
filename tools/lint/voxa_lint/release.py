@@ -45,7 +45,31 @@ def _command(text: str, start: int) -> tuple[str, int]:
 
 
 def check(ctx: Ctx) -> list[Violation]:
-    return check_latest(ctx) + check_version_sync(ctx) + check_icon_refresh(ctx)
+    return check_latest(ctx) + check_version_sync(ctx) + check_icon_refresh(ctx) + check_splat_array(ctx)
+
+
+SPLAT_IF = re.compile(r"\$(\w+)\s*=\s*if\s*\(")
+
+
+def check_splat_array(ctx: Ctx) -> list[Violation]:
+    """release-splat-array: in a workflow's PowerShell, `$x = if (...) { @() } else { @('a') }` makes
+    a one-item list a plain string, and `@x` then splats it character by character (ISCC failed with
+    "You may not specify more than one script filename"). A splatted list is built with `@(if ...)`."""
+    out = []
+    wf = ctx.root / ".github" / "workflows"
+    if not wf.is_dir():
+        return out
+    for f in sorted(wf.glob("*.y*ml")):
+        text = f.read_text(encoding="utf-8", errors="replace")
+        for m in SPLAT_IF.finditer(text):
+            name = m.group(1)
+            if re.search(r"(?<![\w$])@" + re.escape(name) + r"\b", text):
+                rel = f.relative_to(ctx.root).as_posix()
+                out.append(Violation("release-splat-array", rel, _line(text, m.start()),
+                                     f"${name} = if (...) is splatted as @{name}: a one-item list becomes a string and splats "
+                                     f"letter by letter. Rule: build it as ${name} = @(if (...) {{ ... }}) "
+                                     "(docs/guardrails.md#7-release)", key=f"splat: {name}"))
+    return out
 
 
 def check_icon_refresh(ctx: Ctx) -> list[Violation]:

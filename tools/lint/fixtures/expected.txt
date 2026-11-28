@@ -52,6 +52,7 @@
 2 release-icon-refresh desktop/windows/voxa.iss                    # no ChangesAssociations=yes, no SHChangeNotify at ssPostInstall
 2 release-version-sync .github/workflows/desktop.yml                # no /DAppVersion, no tag check
 1 release-version-sync android/app/build.gradle.kts                # versionCode off the scheme
+1 release-splat-array .github/workflows/desktop.yml                # $x = if (...) splatted as @x
 
 # 8. robustness
 1 robust-case-slice desktop/app/src/ui.rs
