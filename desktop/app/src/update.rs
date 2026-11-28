@@ -75,10 +75,13 @@ fn is_installed_mac_path(exe: &str, home: &str) -> bool {
     app == "/Applications/Voxa.app" || (!home.is_empty() && app == user)
 }
 
+/// Windows paths compared as text (either slash, any case), not with the running OS's path rules,
+/// so the same check and its test behave the same on Windows, macOS and Linux.
 fn is_installed_path(exe: &Path, local: &Path) -> bool {
-    let want = local.join("Programs").join("Voxa").to_string_lossy().to_lowercase();
-    let have = exe.parent().map(|p| p.to_string_lossy().to_lowercase()).unwrap_or_default();
-    have == want
+    let norm = |p: &Path| p.to_string_lossy().replace('\\', "/").trim_end_matches('/').to_lowercase();
+    let exe = norm(exe);
+    let Some((folder, _name)) = exe.rsplit_once('/') else { return false };
+    folder == format!("{}/programs/voxa", norm(local))
 }
 
 /// The feed and keys: the published GitHub feed, or in a test copy only (test_hooks()) a LOCAL
@@ -1401,8 +1404,6 @@ mod tests {
         assert!(!is_installed_mac_path("/Applications/Voxa.app/Contents/MacOS/voxa-desktop".replace("/Applications", "/x/Applications").as_str(), ""));
     }
 
-    // Windows paths (drive letters, backslashes, case-insensitive): only meaningful on Windows.
-    #[cfg(windows)]
     #[test]
     fn only_the_installed_copy_counts_as_installed() {
         let local = Path::new(r"C:\Users\a\AppData\Local");
