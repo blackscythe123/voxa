@@ -65,3 +65,8 @@ block = "0.1"
 
 [target.'cfg(windows)'.build-dependencies]
 winresource = "0.1"
+
+[lints.rust]
+# objc's msg_send!/class! macros test cfg(feature = "cargo-clippy"), which newer Rust flags as
+# unknown in our crate (macOS builds). Declared here so real unexpected cfgs still warn.
+unexpected_cfgs = { level = "warn", check-cfg = ['cfg(feature, values("cargo-clippy"))'] }

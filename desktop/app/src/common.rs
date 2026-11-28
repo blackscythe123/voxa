@@ -86,6 +86,7 @@ pub(crate) const SITES: &[(&str, &str, &str)] = &[
     ("perplexity", "Perplexity", "perplexity.ai"), (" / x", "X", "x.com"),
 ];
 
+#[cfg_attr(not(windows), allow(dead_code))] // used by win.rs; its tests run everywhere
 pub fn site_from_title(title: &str) -> Option<String> {
     let title = title.to_lowercase();
     SITES.iter().find(|(k, _, _)| title.contains(k)).map(|(_, n, _)| n.to_string())
@@ -257,6 +258,7 @@ pub fn icon_file(app: &str) -> std::path::PathBuf {
 
 /// Whether an app's saved icon must be taken (again): none saved yet, or the app's program file
 /// changed after it was saved (an update can bring a new icon).
+#[cfg_attr(not(windows), allow(dead_code))] // used by win.rs; its tests run everywhere
 pub fn icon_stale(saved: Option<std::time::SystemTime>, exe: Option<std::time::SystemTime>) -> bool {
     match (saved, exe) {
         (None, _) => true,

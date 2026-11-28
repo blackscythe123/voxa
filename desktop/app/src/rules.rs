@@ -124,11 +124,13 @@ pub fn strip_override(state: &State, paste_refused: Option<JobId>, mic_note: Opt
 pub enum PasteResult {
     Pasted,
     /// An admin window would drop the keys: the text was left on the clipboard instead.
+    #[cfg_attr(not(windows), allow(dead_code))] // only Windows refuses (UIPI)
     Refused,
     Failed,
 }
 
 /// Integrity of a process's token, as far as Voxa can tell.
+#[cfg_attr(not(windows), allow(dead_code))] // Windows only (UIPI); its tests run everywhere.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Integrity {
     Level(u32),
@@ -138,10 +140,12 @@ pub enum Integrity {
 }
 
 /// Windows' high integrity level (an elevated "Run as administrator" process).
+#[cfg_attr(not(windows), allow(dead_code))] // Windows only (UIPI); its tests run everywhere.
 pub const HIGH: u32 = 0x3000;
 
 /// Realworld 13: Windows silently drops keys sent to a window of a higher integrity level
 /// (UIPI). Then Voxa must not claim it pasted.
+#[cfg_attr(not(windows), allow(dead_code))] // Windows only (UIPI); its tests run everywhere.
 pub fn paste_refused(own: u32, target: Integrity) -> bool {
     match target {
         Integrity::Level(t) => t > own,

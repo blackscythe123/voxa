@@ -636,19 +636,19 @@ impl Updater {
         let keep = state.staged_path.clone();
         stage::clean_except(&dir, keep.as_deref());
         prune_logs(&dir, 3);
-        #[cfg_attr(not(target_os = "macos"), allow(unused_mut))]
-        let mut mac_access_bar = false;
+        #[cfg(not(target_os = "macos"))]
+        let mac_access_bar = false;
         #[cfg(target_os = "macos")]
-        {
+        let mac_access_bar = {
             let cur = os::designated_requirement().unwrap_or_default();
             let prev = Some(state.mac_requirement.clone()).filter(|p| !p.is_empty());
             let (show, owed) = accessibility_bar(prev.as_deref(), &cur, os::accessibility_trusted(), state.mac_access_pending);
-            mac_access_bar = show;
             state.mac_access_pending = owed;
             if !cur.is_empty() {
                 state.mac_requirement = cur;
             }
-        }
+            show
+        };
         state.save(&dir);
         let now = Instant::now();
         Self {

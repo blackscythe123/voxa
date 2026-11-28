@@ -60,6 +60,9 @@ pub struct Palette {
     pub bar: u32,
     /// Success: icons, and success text.
     pub good: u32,
+    /// Reserved: success text has no use yet (success is an icon in `good`). Kept in the palette and
+    /// in the contrast checks so it is ready, AA in light and dark, when one is needed.
+    #[allow(dead_code)]
     pub good_text: u32,
     /// The practice box once it heard you.
     pub good_line_a: u32,

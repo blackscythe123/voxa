@@ -115,11 +115,6 @@ pub fn browser_name(h: HWND) -> Option<String> {
     BROWSERS.iter().find(|(id, _)| *id == b).map(|(_, n)| n.to_string())
 }
 
-/// The site comes from the address bar (domain_of, read off the UI thread), not the title.
-pub fn site_in_tab(_h: HWND) -> Option<String> {
-    None
-}
-
 pub fn app_name(h: HWND) -> String {
     let b = bundle_id(h);
     if let Some((_, _, n)) = HOSTS.iter().find(|(id, _, _)| *id == b) {
