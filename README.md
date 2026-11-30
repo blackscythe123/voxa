@@ -12,10 +12,10 @@ Native, fast and light: the strip appears in about 30 ms and Voxa uses about 65 
 
 | Platform | Get it |
 |---|---|
-| **Windows 10/11** | [Voxa-Setup-1.0.0.exe](https://github.com/blackscythe123/voxa/releases/download/v1.0.0/Voxa-Setup-1.0.0.exe) |
-| **Mac** (Apple Silicon and Intel; not yet tested on a real Mac) | [Voxa-1.0.0-mac.dmg](https://github.com/blackscythe123/voxa/releases/download/v1.0.0/Voxa-1.0.0-mac.dmg) |
-| **Android** (voice keyboard, Android 10+), works on any phone | [Voxa-Android-1.0.0-universal.apk](https://github.com/blackscythe123/voxa/releases/download/android-v1.0.0/Voxa-Android-1.0.0-universal.apk) |
-| **Android**, smaller, for most phones (64-bit ARM) | [Voxa-Android-1.0.0-arm64-v8a.apk](https://github.com/blackscythe123/voxa/releases/download/android-v1.0.0/Voxa-Android-1.0.0-arm64-v8a.apk) |
+| **Windows 10/11** | [Voxa-Setup-1.0.1.exe](https://github.com/blackscythe123/voxa/releases/download/v1.0.1/Voxa-Setup-1.0.1.exe) |
+| **Mac** (Apple Silicon and Intel; not yet tested on a real Mac) | [Voxa-1.0.1-mac.dmg](https://github.com/blackscythe123/voxa/releases/download/v1.0.1/Voxa-1.0.1-mac.dmg) |
+| **Android** (voice keyboard, Android 10+), works on any phone | [Voxa-Android-1.0.1-universal.apk](https://github.com/blackscythe123/voxa/releases/download/android-v1.0.1/Voxa-Android-1.0.1-universal.apk) |
+| **Android**, smaller, for most phones (64-bit ARM) | [Voxa-Android-1.0.1-arm64-v8a.apk](https://github.com/blackscythe123/voxa/releases/download/android-v1.0.1/Voxa-Android-1.0.1-arm64-v8a.apk) |
 
 Always the newest version: [Windows](https://github.com/blackscythe123/voxa/releases/latest/download/Voxa-Setup.exe)
 · [Mac](https://github.com/blackscythe123/voxa/releases/latest/download/Voxa-mac.dmg)
