@@ -24,9 +24,7 @@ Always the newest version: [Windows](https://github.com/blackscythe123/voxa/rele
 
 - **Windows:** run the installer (no admin needed). If SmartScreen says "Windows protected your PC",
   click *More info* > *Run anyway*. It updates the old Voxa and keeps your history and sign-in.
-- **Mac:** drag Voxa to Applications and open it. macOS blocks it the first time (not notarized
-  yet): open **System Settings > Privacy & Security**, scroll down and click **Open Anyway**. Allow
-  the microphone. That is all Voxa needs: your words are copied, and you press Cmd+V.
+- **Mac:** see [First time on a Mac](#first-time-on-a-mac) below.
 
   **Optional, "Type for me"** (in Voxa's Settings): when you finish, Voxa puts your words where your
   cursor is, so there is no Cmd+V to press. It adds itself as an
@@ -43,6 +41,24 @@ Always the newest version: [Windows](https://github.com/blackscythe123/voxa/rele
   package". If you installed a Voxa test build before 1.0.0, uninstall it once, then install
   1.0.0; test-build History isn't kept. Every version from 1.0.0 on updates in place and keeps
   your History and sign-in. Voxa asks once for permission to install its own updates.
+
+### First time on a Mac
+
+macOS says **"Voxa" Not Opened, Apple could not verify "Voxa"**. That's expected: Voxa is signed,
+but not notarized by Apple (that needs a paid Apple developer account). It is safe to open:
+
+1. Open the downloaded `.dmg` and **drag Voxa into Applications**. Always run it from there, not
+   from the download window.
+2. Open Voxa from Applications. When the message appears, press **Done**.
+3. Open **System Settings > Privacy & Security**, scroll down to *"Voxa" was blocked to protect
+   your Mac*, and click **Open Anyway**. Enter your Mac password if asked.
+4. Open Voxa again and click **Open**. From now on it opens normally.
+
+On macOS 14 or older it's quicker: right click Voxa in Applications, choose **Open**, then **Open**.
+
+Then allow the **microphone**. That is all Voxa needs: your words are copied, and you press Cmd+V
+(or turn on "Type for me", see above). You do the steps above once for each new version you
+download.
 
 Updates: 1.0.0 is the first version that updates itself (Windows installs new versions when you're
 not using Voxa; Android downloads on Wi-Fi and asks you to tap Install; Mac tells you when one is
