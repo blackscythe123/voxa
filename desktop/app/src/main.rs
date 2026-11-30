@@ -1059,9 +1059,9 @@ impl Voxa {
                 self.handle(Event::Delivered { job, result }, cx);
             }
             Effect::OpenSignIn if !fake_mode() => {
-                let exe = std::env::current_exe().ok().and_then(|p| p.parent().map(|d| d.join("voxa-signin.exe")));
+                let exe = std::env::current_exe().ok().and_then(|p| p.parent().map(|d| d.join(signin_exe(cfg!(windows)))));
                 let Some(exe) = exe.filter(|p| p.exists()) else {
-                    os::log("FAIL sign-in window not found next to voxa-desktop.exe");
+                    os::log(&format!("FAIL sign-in window ({}) not found next to Voxa", signin_exe(cfg!(windows))));
                     return;
                 };
                 if self.signing_in {
@@ -1983,6 +1983,12 @@ fn strip_frames_log() {
     os::log(&format!("strip frames while shown: {r} built, {p} ink painted; {}", os::strip_state()));
 }
 
+/// The sign-in window's program, next to Voxa's own: `voxa-signin.exe` on Windows, `voxa-signin`
+/// in the Mac app's Contents/MacOS. 1.0.0 looked for the .exe on a Mac too, so Sign in did nothing.
+pub(crate) fn signin_exe(windows: bool) -> &'static str {
+    if windows { "voxa-signin.exe" } else { "voxa-signin" }
+}
+
 impl Render for Voxa {
     fn render(&mut self, w: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         STRIP_RENDERS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
@@ -2581,6 +2587,21 @@ mod test_hook_tests {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn sign_in_finds_its_window_on_a_mac_too() {
+        use super::signin_exe;
+        assert_eq!(signin_exe(true), "voxa-signin.exe");
+        assert_eq!(signin_exe(false), "voxa-signin", "the Mac app's Contents/MacOS/voxa-signin has no .exe");
+        // The Mac package puts it there under this exact name.
+        assert!(include_str!("../../macos/package.sh").contains("Contents/MacOS/voxa-signin\""));
+        // Nowhere else may hard-code the Windows name: it is how Sign in broke on the Mac.
+        for (f, src) in [("main.rs", include_str!("main.rs")), ("update.rs", include_str!("update.rs")), ("remote.rs", include_str!("remote.rs"))] {
+            let hits = src.matches(concat!("\"voxa-signin", ".exe\"")).count();
+            let allowed = if f == "main.rs" { 2 } else { 0 }; // signin_exe itself, and this test's assert
+            assert_eq!(hits, allowed, "{f} hard-codes the Windows sign-in program name; use signin_exe(cfg!(windows))");
+        }
+    }
+
     #[test]
     fn only_gpuis_window_close_messages_are_dropped() {
         assert!(super::is_window_close_noise("window not found"));
