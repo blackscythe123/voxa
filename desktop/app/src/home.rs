@@ -367,7 +367,7 @@ impl Home {
                     let r = self.voxa.update(cx, |v, cx| v.set_hotkey(&s, cx));
                     self.hotkey_error = r.err();
                 }
-                None => self.hotkey_error = Some("Use Ctrl or Alt with a letter, number, Space or F-key".into()),
+                None => self.hotkey_error = Some(crate::os::SHORTCUT_RULE.into()),
             }
             cx.notify();
             return;
@@ -861,7 +861,7 @@ impl Home {
                     info_bar(
                         Bar::Error,
                         if missing { "No microphone found." } else { "Voxa can't use the microphone." },
-                        if missing { "Plug one in, or turn on the built-in one in Windows settings." } else { "Allow microphone access for desktop apps in Windows settings." },
+                        if missing { crate::os::MIC_MISSING_HINT } else { crate::os::MIC_DENIED_HINT },
                         Some(wbtn("ib-mic", "Open settings", true).on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.voxa.update(cx, |v, cx| v.open_mic_settings(cx)))).into_any_element()),
                         Some(self.close_btn("mic", cx)),
                     )
@@ -2361,7 +2361,7 @@ impl Home {
             card()
                 .mb(px(3.))
                 .child(icon(I_POWER, 18.).w(px(20.)))
-                .child(row_text(crate::os::START_AT_LOGIN, "Starts quietly in the tray when you sign in".into()))
+                .child(row_text(crate::os::START_AT_LOGIN, crate::os::START_AT_LOGIN_SUB.into()))
                 .child(toggle("autostart", autostart).on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.voxa.update(cx, |v, cx| v.set_autostart(!v.start_with_windows, cx)))))
                 .into_any_element(),
         );

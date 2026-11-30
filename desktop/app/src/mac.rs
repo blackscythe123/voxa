@@ -21,6 +21,10 @@ pub type HWND = *mut c_void;
 
 pub const START_AT_LOGIN: &str = "Open at login";
 pub const START_AT_LOGIN_LONG: &str = "Open Voxa when I log in";
+pub const START_AT_LOGIN_SUB: &str = "Opens quietly in the menu bar when you log in";
+pub const MIC_MISSING_HINT: &str = "Plug one in, or choose the built-in one in System Settings, Sound.";
+pub const MIC_DENIED_HINT: &str = "Allow Voxa to use the microphone in System Settings, Privacy and Security.";
+pub const SHORTCUT_RULE: &str = "Use Control or Option with a letter, number, Space or F-key";
 
 fn pid(h: HWND) -> i32 {
     h as usize as i32

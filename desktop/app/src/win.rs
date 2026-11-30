@@ -8,6 +8,10 @@ pub use crate::common::*;
 
 pub const START_AT_LOGIN: &str = "Start with Windows";
 pub const START_AT_LOGIN_LONG: &str = "Start Voxa when I sign in to Windows";
+pub const START_AT_LOGIN_SUB: &str = "Starts quietly in the tray when you sign in";
+pub const MIC_MISSING_HINT: &str = "Plug one in, or turn on the built-in one in Windows settings.";
+pub const MIC_DENIED_HINT: &str = "Allow microphone access for desktop apps in Windows settings.";
+pub const SHORTCUT_RULE: &str = "Use Ctrl or Alt with a letter, number, Space or F-key";
 pub use crate::tab::{coding_agent, domain_of};
 
 use windows_sys::Win32::Foundation::{HWND, LPARAM, LRESULT, WPARAM};

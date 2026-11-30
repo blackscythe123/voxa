@@ -236,6 +236,33 @@ pub fn is_known_site(name: &str) -> bool {
 
 #[cfg(test)]
 mod tests {
+    /// Mac users never read Windows wording: the platform text lives in win.rs and mac.rs under the
+    /// same names, Mac text never says Windows, tray, Alt or Ctrl, and the shared screens don't hard-code it.
+    #[test]
+    fn mac_users_never_see_windows_wording() {
+        fn consts(src: &str) -> Vec<(String, String)> {
+            src.lines()
+                .filter_map(|l| l.trim().strip_prefix("pub const "))
+                .filter_map(|l| l.split_once(": &str = \"").map(|(n, v)| (n.to_string(), v.trim_end_matches("\";").to_string())))
+                .collect()
+        }
+        let mac = consts(include_str!("mac.rs"));
+        let win = consts(include_str!("win.rs"));
+        let names = |v: &Vec<(String, String)>| { let mut n: Vec<String> = v.iter().map(|(n, _)| n.clone()).collect(); n.sort(); n };
+        assert_eq!(names(&mac), names(&win), "win.rs and mac.rs define the same platform texts");
+        assert!(mac.len() >= 5, "found the platform texts: {mac:?}");
+        for (name, text) in &mac {
+            for bad in ["Windows", "tray", "Alt", "Ctrl", "taskbar"] {
+                assert!(!text.contains(bad), "mac.rs {name} says {bad:?}: {text}");
+            }
+        }
+        for (f, src) in [("home.rs", include_str!("home.rs")), ("main.rs", include_str!("main.rs"))] {
+            for bad in ["in Windows settings", "quietly in the tray", "Use Ctrl or Alt"] {
+                assert!(!src.contains(bad), "{f} hard-codes Windows wording {bad:?}: put it in win.rs and mac.rs");
+            }
+        }
+    }
+
     use super::site_from_title;
 
     #[test]
