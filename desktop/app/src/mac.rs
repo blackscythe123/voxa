@@ -42,6 +42,8 @@ pub const MIC_DENIED_HINT: &str = "Allow Voxa to use the microphone in System Se
 /// History, under a dictation that wasn't pasted: another app was in front, or macOS doesn't allow
 /// Voxa to paste yet.
 pub const NOT_PASTED_NOTE: &str = "Voxa couldn't paste it, so it's kept here. Copy it, or paste it where you need it.";
+/// The status of a finished dictation: pasted, or copied for the user to paste.
+pub const DONE_LABEL: &str = "Done";
 pub const SHORTCUT_RULE: &str = "Use Control or Option with a letter, number, Space or F-key";
 
 fn pid(h: HWND) -> i32 {
@@ -526,9 +528,19 @@ pub fn may_paste_into(h: HWND) -> bool {
     may_control(Some(bundle.as_str()).filter(|b| !b.is_empty()), false)
 }
 
-/// At start: whether Voxa may paste into any app at all. If not, macOS asks the user.
-pub fn can_paste() -> bool {
-    accessibility_trusted() || may_control(None, true)
+/// Put the text on the clipboard for the user to paste.
+pub fn copy_text(text: &str) -> bool {
+    set_pasteboard_text(Some(text))
+}
+
+/// The user turned "Paste for me" on, or asked for the setting: never at start, never on its own.
+/// Before 27.3 macOS adds Voxa to its list when asked; from 27.3 the user adds it with "+" and can
+/// choose the apps, so Voxa doesn't ask for every app at once.
+pub fn ask_to_paste() {
+    if newer_constant(c"kAXTrustedCheckOptionTargetBundleIdentifier").is_none() {
+        may_control(None, true);
+    }
+    open_accessibility_settings();
 }
 
 /// Whether Voxa has the permission (from macOS 27.3: for at least one app), without asking for it.

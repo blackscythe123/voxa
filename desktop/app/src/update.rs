@@ -1027,7 +1027,10 @@ impl Voxa {
     }
 
     pub(crate) fn update_view(&self) -> UpdateView {
-        self.updater.view(self.settings.auto_update)
+        let mut v = self.updater.view(self.settings.auto_update);
+        // Only for someone who wants Voxa to paste.
+        v.mac_accessibility_again &= self.settings.paste_for_me == Some(true);
+        v
     }
 }
 

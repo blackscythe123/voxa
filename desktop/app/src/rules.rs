@@ -147,6 +147,49 @@ pub struct PasteAccess {
     pub allowed: bool,
 }
 
+/// A dictation that was copied for the user to paste, and the app macOS doesn't allow Voxa to
+/// paste into (None: "Paste for me" is off).
+#[derive(Clone, Debug, PartialEq)]
+pub struct Copied {
+    pub job: JobId,
+    pub not_allowed_in: Option<String>,
+}
+
+/// macOS: whether Voxa pastes by itself. Off until the user turns it on; someone who gave the
+/// permission before the setting existed keeps it on. Windows always pastes.
+pub fn pastes_for_user(mac: bool, chosen: Option<bool>, allowed: impl FnOnce() -> bool) -> bool {
+    !mac || chosen.unwrap_or_else(allowed)
+}
+
+/// Settings, under "Paste for me": what it does, and what macOS will say about it.
+pub fn paste_setting_text(on: bool, allowed: bool, page: &str) -> String {
+    let chosen_apps = if page == "Accessibility" { "" } else { " You can allow only the apps you dictate into." };
+    match (on, allowed) {
+        (false, _) => "Off: your words are copied and you press Cmd+V. Voxa needs no permission for that.".into(),
+        (true, true) => format!("Voxa presses Cmd+V for you in the apps you allow in {page}. Elsewhere your words are copied."),
+        (true, false) => format!("macOS has to allow it, in {page}: add Voxa with the plus button. macOS warns that an app allowed there could control your Mac. Voxa uses it only to press Cmd+V.{chosen_apps}"),
+    }
+}
+
+/// The strip's words in copy mode: a finished dictation, and one waiting for a sign-in.
+pub fn copied_text(state: &State, copied: Option<&Copied>, pastes: bool) -> Option<StripText> {
+    match state {
+        State::Delivered { job } => copied.filter(|c| c.job == *job).map(|c| StripText {
+            title: "Copied, press Cmd+V".into(),
+            detail: c.not_allowed_in.as_ref().map(|app| format!("Voxa isn't allowed to paste in {app}")),
+            action: None,
+            dismissable: false,
+        }),
+        State::NeedsYou(Problem::SignInToSend { .. }) if !pastes => Some(StripText {
+            title: "Sign in to send this".into(),
+            detail: Some("Your recording is kept. The words are copied after".into()),
+            action: Some("Sign in".into()),
+            dismissable: true,
+        }),
+        _ => None,
+    }
+}
+
 /// What a paste did.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum PasteResult {
@@ -446,6 +489,30 @@ mod tests {
         assert_eq!(esc_hint(true, true), Some("Esc to cancel"));
         assert_eq!(esc_hint(true, false), None);
         assert_eq!((esc_hint(false, true), esc_hint(false, false)), (None, None));
+    }
+
+    /// A scary permission is never asked for: on a Mac the words are copied until the user turns
+    /// "Paste for me" on, and that is a success, not a warning.
+    #[test]
+    fn a_mac_copies_until_the_user_asks_voxa_to_paste() {
+        assert!(!pastes_for_user(true, None, || false), "a new user: copy only");
+        assert!(pastes_for_user(true, None, || true), "allowed before the setting existed: still pastes");
+        assert!(!pastes_for_user(true, Some(false), || true), "off means off, whatever macOS allows");
+        assert!(pastes_for_user(true, Some(true), || false), "on, not allowed yet: the strip says so");
+        assert!(pastes_for_user(false, Some(false), || false), "Windows always pastes");
+        let state = State::Delivered { job: JobId(1) };
+        let words = |not_allowed_in| copied_text(&state, Some(&Copied { job: JobId(1), not_allowed_in }), false).unwrap();
+        assert_eq!((words(None).title.as_str(), words(None).detail), ("Copied, press Cmd+V", None));
+        assert_eq!(words(Some("Notes".into())).detail.as_deref(), Some("Voxa isn't allowed to paste in Notes"));
+        assert!(copied_text(&state, None, true).is_none(), "pasted: the usual words");
+        assert!(copied_text(&State::NeedsYou(Problem::SignInToSend { job: JobId(1) }), None, true).is_none());
+        assert!(paste_setting_text(false, false, "Accessibility").contains("no permission"));
+        assert!(paste_setting_text(true, false, "System & App Protection Override").contains("only the apps you dictate into"));
+        assert!(!paste_setting_text(true, false, "Accessibility").contains("only the apps"), "before 27.3 it is all or nothing");
+        // Nothing asks macOS for the permission at start; only the setting and the strip's button do.
+        let main = include_str!("main.rs");
+        assert!(!main.contains(concat!("can_", "paste()")));
+        assert_eq!(main.matches(concat!("os::ask_to_", "paste()")).count(), 1);
     }
 
     /// macOS drops the keys of an app it doesn't allow to paste: said on the strip, with a way to

@@ -283,6 +283,8 @@ pub(crate) struct Voxa {
     paste_refused: Option<JobId>,
     /// macOS: the dictation it didn't allow Voxa to paste, for the strip's words and button.
     paste_access: Option<rules::PasteAccess>,
+    /// macOS: the last dictation that was copied for the user to paste.
+    copied: Option<rules::Copied>,
     /// Why the mic wouldn't open, when the core's words aren't enough.
     mic_note: Option<rules::MicNote>,
     rebuild: rules::Rebuild,
@@ -352,6 +354,12 @@ impl Voxa {
                 history.save();
             }
         }
+        // Allowed before "Paste for me" existed: written down as on, so an update that makes macOS
+        // take the permission away says so instead of quietly turning into copy only.
+        if cfg!(target_os = "macos") && settings_ok && settings.paste_for_me.is_none() && os::accessibility_trusted() {
+            settings.paste_for_me = Some(true);
+            settings.save(&data_dir());
+        }
         if settings_ok {
             if let Some(n) = import::run_once(&electron_dir(), &data_dir(), &mut history, &mut settings) {
                 os::log(&format!("imported {n} dictations from the old Voxa"));
@@ -406,10 +414,6 @@ impl Voxa {
             .build()
             .ok();
         let mic_name = built.as_ref().map(|m| m.device_name().to_string()).unwrap_or_else(|_| "No microphone".into());
-        // macOS: pasting into other apps needs the user's permission (macOS asks).
-        if !fake_mode() && !os::can_paste() {
-            os::log(&format!("paste needs permission (System Settings > Privacy & Security > {})", os::paste_access_page()));
-        }
 
         cx.spawn(async move |this, cx| loop {
             cx.background_executor().timer(Duration::from_millis(40)).await;
@@ -640,6 +644,7 @@ impl Voxa {
             after_check: Vec::new(),
             paste_refused: None,
             paste_access: None,
+            copied: None,
             mic_note,
             rebuild: rules::Rebuild::default(),
             command_tick: 0,
@@ -895,6 +900,8 @@ impl Voxa {
             }
             Effect::HideStrip { after_ms } => {
                 let shown = self.flow.state().clone();
+                // "Copied, press Cmd+V" asks for something: a little longer to read it.
+                let after_ms = if self.copied.is_some() { after_ms * 2 } else { after_ms };
                 cx.spawn(async move |this, cx| {
                     cx.background_executor().timer(Duration::from_millis(after_ms as u64)).await;
                     let _ = this.update(cx, |v, cx| {
@@ -1037,6 +1044,10 @@ impl Voxa {
                     let _ = this.update(cx, |v, cx| v.handle(Event::Transcribed { job, result }, cx));
                 })
                 .detach();
+            }
+            Effect::Paste { job, text, .. } if !self.pastes() => {
+                let result = self.copy_only(job, &text);
+                self.handle(Event::Delivered { job, result }, cx);
             }
             Effect::Paste { job, target, text } => {
                 let mut fg = os::foreground();
@@ -1231,12 +1242,38 @@ impl Voxa {
         self.job_entries.iter().find(|(_, e)| **e == id).map(|(j, _)| *j)
     }
 
+    fn pastes(&self) -> bool {
+        rules::pastes_for_user(cfg!(target_os = "macos"), self.settings.paste_for_me, os::accessibility_trusted)
+    }
+
+    /// macOS, "Paste for me" off: the words go on the clipboard and that is the whole delivery.
+    fn copy_only(&mut self, job: JobId, text: &str) -> Delivery {
+        self.paste_access = None;
+        if !os::copy_text(text) {
+            os::log("FAIL could not write the clipboard");
+            return Delivery::Failed;
+        }
+        os::log("copied for the user to paste");
+        self.copied = Some(rules::Copied { job, not_allowed_in: None });
+        Delivery::Pasted
+    }
+
     fn paste(&mut self, job: JobId, text: &str) -> Delivery {
+        if !self.pastes() {
+            return self.copy_only(job, text);
+        }
+        self.copied = None;
         match os::paste_here(text, self.settings.keep_on_clipboard) {
             rules::PasteResult::Pasted => Delivery::Pasted,
             rules::PasteResult::Refused => {
                 self.paste_refused = Some(job);
                 Delivery::Failed
+            }
+            // The user chose which apps Voxa may paste into, and this isn't one: no nagging.
+            rules::PasteResult::NoAccess if os::accessibility_trusted() => {
+                self.paste_access = None;
+                self.copied = Some(rules::Copied { job, not_allowed_in: Some(os::app_name(os::foreground())) });
+                Delivery::Pasted
             }
             rules::PasteResult::NoAccess => {
                 self.paste_access = Some(rules::PasteAccess { job, allowed: false });
@@ -1277,7 +1314,7 @@ impl Voxa {
         if let Some(blocked) = self.blocked_paste() {
             if !blocked.allowed {
                 os::log("opening the settings page that lets Voxa paste");
-                return os::open_accessibility_settings();
+                return os::ask_to_paste();
             }
             if let Some(target) = self.target_window(blocked.job).filter(|_| os::settings_in_front()) {
                 os::switch_to(target as _);
@@ -2066,7 +2103,7 @@ impl Voxa {
 
         let mut row: Vec<AnyElement> = vec![mark.into_any_element(), glyph(&state, self.frame)];
         // The desktop knows more than the core about an admin window or a mic held by another app.
-        let text = rules::strip_override(&state, self.paste_refused, self.paste_access, self.mic_note).filter(|_| self.strip_preview.is_none()).or_else(|| strip_text(flow));
+        let text = rules::strip_override(&state, self.paste_refused, self.paste_access, self.mic_note).or_else(|| rules::copied_text(&state, self.copied.as_ref(), self.pastes())).filter(|_| self.strip_preview.is_none()).or_else(|| strip_text(flow));
 
         match &state {
             State::Recording { job, paused, .. } => {

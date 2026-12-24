@@ -1190,7 +1190,7 @@ impl Home {
             _ => String::new(),
         };
         let status = match &e.status {
-            Status::Pasted => "Pasted".to_string(),
+            Status::Pasted => crate::os::DONE_LABEL.to_string(),
             Status::Ready => "Not pasted".to_string(),
             Status::Waiting(w) => w.clone(),
             Status::Failed(f) => f.clone(),
@@ -2133,17 +2133,34 @@ impl Home {
                 .child(toggle("hold-to-talk", s.hold_to_talk).on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.voxa.update(cx, |v, cx| v.update_settings(|s| s.hold_to_talk = !s.hold_to_talk, cx)))))
                 .into_any_element(),
         );
-        out.push(
-            card()
-                .mb(px(3.))
-                .child(icon(I_COPY, 18.).w(px(20.)))
-                .child(row_text(
-                    "Keep on the clipboard",
-                    if s.keep_on_clipboard { format!("After pasting, your words stay copied: press {} to paste them again anywhere.", if cfg!(target_os = "macos") { "Cmd+V" } else { "Ctrl+V" }) } else { "After pasting, Voxa puts back whatever you had copied before.".to_string() },
-                ))
-                .child(toggle("keep-clipboard", s.keep_on_clipboard).on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.voxa.update(cx, |v, cx| v.update_settings(|s| s.keep_on_clipboard = !s.keep_on_clipboard, cx)))))
-                .into_any_element(),
-        );
+        // macOS: pasting needs a permission with a frightening name, so it is a choice, explained here.
+        let mac = cfg!(target_os = "macos");
+        let allowed = !mac || crate::os::accessibility_trusted();
+        let pastes = crate::rules::pastes_for_user(mac, s.paste_for_me, || allowed);
+        if mac {
+            out.push(
+                card()
+                    .mb(px(3.))
+                    .child(icon(I_SEND, 18.).w(px(20.)))
+                    .child(row_text("Paste for me", crate::rules::paste_setting_text(pastes, allowed, crate::os::paste_access_page())))
+                    .children((pastes && !allowed).then(|| wbtn("paste-access", "Open settings", false).on_click(|_, _, _| crate::os::ask_to_paste())))
+                    .child(toggle("paste-for-me", pastes).on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.voxa.update(cx, |v, cx| v.update_settings(|s| s.paste_for_me = Some(!pastes), cx)))))
+                    .into_any_element(),
+            );
+        }
+        if pastes {
+            out.push(
+                card()
+                    .mb(px(3.))
+                    .child(icon(I_COPY, 18.).w(px(20.)))
+                    .child(row_text(
+                        "Keep on the clipboard",
+                        if s.keep_on_clipboard { format!("After pasting, your words stay copied: press {} to paste them again anywhere.", if cfg!(target_os = "macos") { "Cmd+V" } else { "Ctrl+V" }) } else { "After pasting, Voxa puts back whatever you had copied before.".to_string() },
+                    ))
+                    .child(toggle("keep-clipboard", s.keep_on_clipboard).on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.voxa.update(cx, |v, cx| v.update_settings(|s| s.keep_on_clipboard = !s.keep_on_clipboard, cx)))))
+                    .into_any_element(),
+            );
+        }
         // Microphone: follow the system, or pick one; the list has a live meter.
         let chosen = s.mic_device.clone();
         let mic_sub = match &chosen {

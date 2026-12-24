@@ -24,6 +24,8 @@ pub const MIC_MISSING_HINT: &str = "Plug one in, or turn on the built-in one in 
 pub const MIC_DENIED_HINT: &str = "Allow microphone access for desktop apps in Windows settings.";
 /// History, under a dictation that wasn't pasted.
 pub const NOT_PASTED_NOTE: &str = "You had moved to another app, so Voxa kept it here. Copy it, or paste it where you need it.";
+/// The status of a finished dictation.
+pub const DONE_LABEL: &str = "Pasted";
 pub const SHORTCUT_RULE: &str = "Use Ctrl or Alt with a letter, number, Space or F-key";
 pub use crate::tab::{coding_agent, domain_of};
 
@@ -958,8 +960,13 @@ pub fn watch_reopen(_app: &gpui::Application) {}
 pub fn quit_with_window(_cx: &gpui::App) {}
 
 /// Windows can always paste with SendInput; nothing to ask for.
-pub fn can_paste() -> bool {
+pub fn accessibility_trusted() -> bool {
     true
+}
+pub fn ask_to_paste() {}
+/// Only macOS has a "copy only" mode.
+pub fn copy_text(_text: &str) -> bool {
+    false
 }
 pub fn may_paste_into(_h: HWND) -> bool {
     true
@@ -967,7 +974,6 @@ pub fn may_paste_into(_h: HWND) -> bool {
 pub fn paste_access_page() -> &'static str {
     ""
 }
-pub fn open_accessibility_settings() {}
 pub fn settings_in_front() -> bool {
     false
 }

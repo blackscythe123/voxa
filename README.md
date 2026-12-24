@@ -26,10 +26,13 @@ Always the newest version: [Windows](https://github.com/blackscythe123/voxa/rele
   click *More info* > *Run anyway*. It updates the old Voxa and keeps your history and sign-in.
 - **Mac:** drag Voxa to Applications and open it. macOS blocks it the first time (not notarized
   yet): open **System Settings > Privacy & Security**, scroll down and click **Open Anyway**. Allow
-  the microphone, and let Voxa paste: in **Privacy & Security**, open **Accessibility**, or from
-  macOS 27.3 **System & App Protection Override** (its **Accessibility** page is only for assistive
-  apps), and add Voxa with **+** if it isn't listed. After an update macOS may ask once more; Voxa
-  tells you when.
+  the microphone. That is all Voxa needs: your words are copied, and you press Cmd+V.
+  - **Optional, "Paste for me"** (in Voxa's Settings): Voxa presses Cmd+V for you. macOS only lets
+    an app do that with a permission it describes as control of your Mac: **Privacy & Security >
+    System & App Protection Override** from macOS 27.3, **Accessibility** before. The warning is
+    real: an app allowed there could read and control other apps. Voxa uses it only to press Cmd+V
+    ([paste_here](desktop/app/src/mac.rs)). From 27.3 you can allow only the apps you dictate into.
+    After an update macOS may ask once more; Voxa tells you when.
 - **Android:** not sure which file? Take the universal one, it works on any phone. Open the APK
   on the phone; Android asks you to allow "Install unknown apps" for the app you opened it from
   (Files, Chrome, Drive or WhatsApp), and Play Protect may ask to scan it, which is fine. Send it as
