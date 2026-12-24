@@ -2685,6 +2685,17 @@ mod tests {
         assert!(window.contains("os::show_in_dock();") && window.contains("os::quit_with_window(cx);") && !window.contains("stay_out_of_dock"));
     }
 
+    /// A click on the Mac strip took the keyboard, so Cmd+V went to the strip and Voxa said Pasted.
+    #[test]
+    fn the_mac_strip_never_takes_the_keyboard() {
+        let mac = include_str!("mac.rs").replace("\r\n", "\n");
+        let overlay = &mac[mac.find("pub fn make_overlay(").unwrap()..];
+        assert!(overlay[..overlay.find("\n}\n").unwrap()].contains("never_take_keys(w);"));
+        assert!(mac.contains("class_replaceMethod(class, sel!(canBecomeKeyWindow)"));
+        // Every strip goes through it, also a rebuilt one.
+        assert_eq!(include_str!("main.rs").matches(concat!("os::make_", "overlay(h);")).count(), 2);
+    }
+
     /// Every macOS start logged "RefCell already borrowed": AppKit draws a window (or reports its new
     /// look) inside the call that orders it, and the call was made inside a GPUI update.
     #[test]

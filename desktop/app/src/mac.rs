@@ -236,6 +236,30 @@ fn on_window_later(view: HWND, f: impl FnOnce(id) + 'static) {
     }
 }
 
+/// The strip never has the keyboard. GPUI lets every window become key, so a click on Stop or Paste
+/// took the keyboard from the app in front (which stayed in front), and the Cmd+V that followed
+/// went to the strip itself. Its buttons work without it: GPUI's view accepts the first click.
+fn never_take_keys(w: id) {
+    use objc::runtime::{BOOL, Class, Imp, Sel};
+    #[link(name = "objc", kind = "dylib")]
+    unsafe extern "C" {
+        fn class_replaceMethod(class: *mut Class, name: Sel, imp: Imp, types: *const std::os::raw::c_char) -> Option<Imp>;
+    }
+    extern "C" fn no(_: &objc::runtime::Object, _: Sel) -> BOOL {
+        NO
+    }
+    unsafe {
+        // GPUI's panel class: in this process the strip is its only window.
+        let class = objc::runtime::object_getClass(w) as *mut Class;
+        let imp: Imp = std::mem::transmute(no as extern "C" fn(_, _) -> _);
+        class_replaceMethod(class, sel!(canBecomeKeyWindow), imp, c"c@:".as_ptr());
+        let can: BOOL = msg_send![w, canBecomeKeyWindow];
+        if can != NO {
+            log("FAIL the strip can still take the keyboard");
+        }
+    }
+}
+
 /// GPUI already makes the strip a non-activating panel above other windows. Also show it on every
 /// Space and over full-screen apps, and keep it when Voxa isn't the active app.
 pub fn make_overlay(view: HWND) {
@@ -249,6 +273,7 @@ pub fn make_overlay(view: HWND) {
         let _: () = msg_send![w, setCollectionBehavior: behavior];
         let _: () = msg_send![w, setHidesOnDeactivate: NO];
     }
+    never_take_keys(w);
     log("overlay set to show on every Space");
 }
 

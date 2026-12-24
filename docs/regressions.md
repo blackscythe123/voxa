@@ -49,6 +49,7 @@ tools/lint.
 | Two Voxa icons in the Dock on a Mac: GPUI makes every app Regular at launch, so LSUIElement was ignored; and the window process stayed after its window closed | 12-24 | fix/mac-ui | dM::only_the_window_process_is_in_the_dock | partly manual (looking at the Dock) |
 | "RefCell already borrowed" in the log at every start on a Mac: showing the strip and setting the window's look called AppKit inside a GPUI update, and AppKit called GPUI straight back | 12-24 | fix/mac-ui | dM::mac_window_calls_wait_for_the_update_to_end | partly manual (reading the log) |
 | A paste on a Mac without the permission said "Pasted" and put the old clipboard back, so the words were gone from both. macOS 27.3 also moved the permission to "System & App Protection Override", per app | 12-24 | fix/mac-ui | dRu::a_paste_macos_blocks_is_never_reported_as_pasted | partly manual (needs the real permission) |
+| On a Mac, "Pasted" with nothing pasted after a click on Stop or Paste: the click gave the strip the keyboard, so Cmd+V went to the strip | 12-24 | fix/mac-ui | dM::the_mac_strip_never_takes_the_keyboard | partly manual (a real click, then look in the app) |
 | Esc in any app cancelled a recording on a Mac and nothing on the strip said so | 12-24 | fix/mac-ui | dRu::the_mac_strip_says_that_esc_cancels_only_while_it_does | automated |
 | The paused strip was cut off at both ends on a Mac when the app had a long name | 12-24 | fix/mac-ui | dSR::a_strip_that_came_out_at_the_default_window_size_is_put_back_to_its_own | partly manual (looking at the strip) |
 
