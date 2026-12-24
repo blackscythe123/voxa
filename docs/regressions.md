@@ -44,15 +44,16 @@ tools/lint.
 
 | Bug in plain words | Found | Fix | Guarding test or lint | Kind |
 |---|---|---|---|---|
-| Every icon in the window was an empty box on a Mac: Segoe Fluent Icons is not on macOS | 12-24 | fix/mac-ui | lint:icon-mac-font (the bundled Mac font draws every I_ icon), dM::the_mac_window_loads_its_own_icon_font | partly manual (looking at the pages) |
-| Text on a Mac was Helvetica with no bold weights, and the wordmark lost its typeface: "Segoe UI" and "Fraunces NonWonky" are Windows names. The smallest window squeezed text to a few letters a line (wider minimum on a Mac) | 12-24 | fix/mac-ui | dM::every_font_name_comes_from_the_platform_module | partly manual (looking at the pages) |
-| Two Voxa icons in the Dock on a Mac: GPUI makes every app Regular at launch, so LSUIElement was ignored; and the window process stayed after its window closed | 12-24 | fix/mac-ui | dM::only_the_window_process_is_in_the_dock | partly manual (looking at the Dock) |
-| "RefCell already borrowed" in the log at every start on a Mac: showing the strip and setting the window's look called AppKit inside a GPUI update, and AppKit called GPUI straight back | 12-24 | fix/mac-ui | dM::mac_window_calls_wait_for_the_update_to_end | partly manual (reading the log) |
-| A paste on a Mac without the permission said "Pasted" and put the old clipboard back, so the words were gone from both. macOS 27.3 also moved the permission to "System & App Protection Override", per app | 12-24 | fix/mac-ui | dRu::a_paste_macos_blocks_is_never_reported_as_pasted | partly manual (needs the real permission) |
-| On a Mac, "Pasted" with nothing pasted after a click on Stop or Paste: the click gave the strip the keyboard, so Cmd+V went to the strip | 12-24 | fix/mac-ui | dM::the_mac_strip_never_takes_the_keyboard | partly manual (a real click, then look in the app) |
-| The Mac asked at first start for a permission macOS describes as full control of the Mac. Now copy only, and "Paste for me" is a choice in Settings | 12-24 | fix/mac-ui | dRu::a_mac_copies_until_the_user_asks_voxa_to_paste | automated |
-| Esc in any app cancelled a recording on a Mac and nothing on the strip said so | 12-24 | fix/mac-ui | dRu::the_mac_strip_says_that_esc_cancels_only_while_it_does | automated |
-| The paused strip was cut off at both ends on a Mac when the app had a long name | 12-24 | fix/mac-ui | dSR::a_strip_that_came_out_at_the_default_window_size_is_put_back_to_its_own | partly manual (looking at the strip) |
+| Every icon in the window was an empty box on a Mac: Segoe Fluent Icons is not on macOS | 12-24 | 25d36bc | lint:icon-mac-font (the bundled Mac font draws every I_ icon), dM::the_mac_window_loads_its_own_icon_font | partly manual (looking at the pages) |
+| Text on a Mac was Helvetica with no bold weights, and the wordmark lost its typeface: "Segoe UI" and "Fraunces NonWonky" are Windows names. The smallest window squeezed text to a few letters a line (wider minimum on a Mac) | 12-24 | 9487e61 | dM::every_font_name_comes_from_the_platform_module | partly manual (looking at the pages) |
+| Two Voxa icons in the Dock on a Mac: GPUI makes every app Regular at launch, so LSUIElement was ignored; and the window process stayed after its window closed | 12-24 | 8da2e26 | dM::only_the_window_process_is_in_the_dock | partly manual (looking at the Dock) |
+| "RefCell already borrowed" in the log at every start on a Mac: showing the strip and setting the window's look called AppKit inside a GPUI update, and AppKit called GPUI straight back | 12-24 | 36848c5 | dM::mac_window_calls_wait_for_the_update_to_end | partly manual (reading the log) |
+| A paste on a Mac without the permission said "Pasted" and put the old clipboard back, so the words were gone from both. macOS 27.3 also moved the permission to "System & App Protection Override", per app | 12-24 | 855cc9d | dRu::a_paste_macos_blocks_is_never_reported_as_pasted | partly manual (needs the real permission) |
+| On a Mac, "Pasted" with nothing pasted after a click on Stop or Paste: the click gave the strip the keyboard, so Cmd+V went to the strip | 12-24 | 7b65482 | dM::the_mac_strip_never_takes_the_keyboard | partly manual (a real click, then look in the app) |
+| The Mac asked at first start for a permission macOS describes as full control of the Mac. Now copy only, and "Paste for me" is a choice in Settings | 12-24 | f5b02e1 | dRu::a_mac_copies_until_the_user_asks_voxa_to_paste | automated |
+| "Paste" on the Mac strip right after allowing it pasted into System Settings, still in front, and said Pasted | 12-24 | 22a7701 | dM::the_strips_paste_never_goes_into_system_settings | partly manual (needs System Settings in front) |
+| Esc in any app cancelled a recording on a Mac and nothing on the strip said so | 12-24 | 30253b1 | dRu::the_mac_strip_says_that_esc_cancels_only_while_it_does | automated |
+| The paused strip was cut off at both ends on a Mac when the app had a long name | 12-24 | cb8539a | dSR::a_strip_that_came_out_at_the_default_window_size_is_put_back_to_its_own | partly manual (looking at the strip) |
 
 ### Desktop strip, focus and windows
 

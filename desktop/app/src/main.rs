@@ -1318,6 +1318,12 @@ impl Voxa {
             }
             if let Some(target) = self.target_window(blocked.job).filter(|_| os::settings_in_front()) {
                 os::switch_to(target as _);
+                // macOS may refuse to bring the other app forward: never paste into Settings. The
+                // strip stays and says to click where the text goes.
+                if os::settings_in_front() {
+                    os::log("Settings is still in front: not pasting there");
+                    return;
+                }
             }
         }
         self.handle(Event::Action, cx);
@@ -2731,6 +2737,16 @@ mod tests {
         assert!(mac.contains("class_replaceMethod(class, sel!(canBecomeKeyWindow)"));
         // Every strip goes through it, also a rebuilt one.
         assert_eq!(include_str!("main.rs").matches(concat!("os::make_", "overlay(h);")).count(), 2);
+    }
+
+    /// "Paste" with System Settings still in front pasted into Settings and said Pasted.
+    #[test]
+    fn the_strips_paste_never_goes_into_system_settings() {
+        let main = include_str!("main.rs");
+        let action = &main[main.find("fn strip_action(").unwrap()..];
+        let switched = action.find("os::switch_to(target as _);").unwrap();
+        let check = switched + action[switched..].find("if os::settings_in_front() {").expect("looked at again after switching");
+        assert!(check < action.find("self.handle(Event::Action, cx);").unwrap());
     }
 
     /// Every macOS start logged "RefCell already borrowed": AppKit draws a window (or reports its new
