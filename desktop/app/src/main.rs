@@ -2630,6 +2630,19 @@ mod tests {
         assert!(window.contains("os::show_in_dock();") && window.contains("os::quit_with_window(cx);") && !window.contains("stay_out_of_dock"));
     }
 
+    /// Every macOS start logged "RefCell already borrowed": AppKit draws a window (or reports its new
+    /// look) inside the call that orders it, and the call was made inside a GPUI update.
+    #[test]
+    fn mac_window_calls_wait_for_the_update_to_end() {
+        let mac = include_str!("mac.rs").replace("\r\n", "\n");
+        for name in ["strip_visible", "window_follows", "bring_to_front"] {
+            let body = &mac[mac.find(&format!("pub fn {name}(")).unwrap()..];
+            let body = &body[..body.find("\n}\n").unwrap()];
+            let queued = body.find("on_window_later(").unwrap_or_else(|| panic!("{name} queues its calls"));
+            assert!(!body[..queued].contains("msg_send!"), "{name} calls AppKit inside the update");
+        }
+    }
+
     /// "Segoe UI" was hard-coded and macOS fell back to Helvetica with no bold weights: every font
     /// name comes from the platform module (os::UI_FONT, ICON_FONT, BRAND_FONT).
     #[test]

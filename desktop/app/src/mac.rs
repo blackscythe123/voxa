@@ -197,6 +197,39 @@ fn ns_window(view: HWND) -> id {
     unsafe { msg_send![view as id, window] }
 }
 
+/// Run `f` on the window from the main loop, after GPUI's current update has ended. AppKit answers
+/// ordering a window or setting its appearance at once, by calling GPUI's view (draw, appearance
+/// changed) inside the call: made from inside an update, GPUI finds its state still borrowed and
+/// logs "RefCell already borrowed". Calls run in the order they were queued.
+fn on_window_later(view: HWND, f: impl FnOnce(id) + 'static) {
+    #[link(name = "System", kind = "dylib")]
+    unsafe extern "C" {
+        static _dispatch_main_q: c_void;
+        fn dispatch_async_f(queue: *const c_void, context: *mut c_void, work: extern "C" fn(*mut c_void));
+    }
+    struct Job {
+        window: id,
+        f: Box<dyn FnOnce(id)>,
+    }
+    extern "C" fn run(job: *mut c_void) {
+        unsafe {
+            let job = Box::from_raw(job as *mut Job);
+            (job.f)(job.window);
+            let _: () = msg_send![job.window, release];
+        }
+    }
+    let w = ns_window(view);
+    if w.is_null() {
+        return;
+    }
+    unsafe {
+        // Kept alive until the call runs, even if the window closes first.
+        let _: id = msg_send![w, retain];
+        let job = Box::new(Job { window: w, f: Box::new(f) });
+        dispatch_async_f(&raw const _dispatch_main_q, Box::into_raw(job) as *mut c_void, run);
+    }
+}
+
 /// GPUI already makes the strip a non-activating panel above other windows. Also show it on every
 /// Space and over full-screen apps, and keep it when Voxa isn't the active app.
 pub fn make_overlay(view: HWND) {
@@ -235,18 +268,16 @@ pub fn strip_state() -> String {
 
 pub fn strip_visible(show: bool) {
     let view = STRIP.load(std::sync::atomic::Ordering::Relaxed) as HWND;
-    let w = ns_window(view);
-    if w.is_null() {
-        return;
-    }
-    unsafe {
-        if show {
-            let _: () = msg_send![w, orderFrontRegardless];
-        } else {
-            let _: () = msg_send![w, orderOut: nil];
+    on_window_later(view, move |w| {
+        unsafe {
+            if show {
+                let _: () = msg_send![w, orderFrontRegardless];
+            } else {
+                let _: () = msg_send![w, orderOut: nil];
+            }
         }
-    }
-    log(&format!("strip {}", if show { "shown" } else { "hidden" }));
+        log(&format!("strip {}", if show { "shown" } else { "hidden" }));
+    });
 }
 
 /// The title bar follows the window's appearance (see `window_follows`); nothing to colour here.
@@ -255,11 +286,7 @@ pub fn window_caption(_view: HWND, _dark: bool, _caption: u32, _text: u32) {}
 /// "Use system setting": the window follows macOS (appearance nil). Light or Dark: the window is
 /// held in Aqua or DarkAqua, so its title bar matches Voxa's palette.
 pub fn window_follows(view: HWND, system: bool, dark: bool) {
-    let w = ns_window(view);
-    if w.is_null() {
-        return;
-    }
-    unsafe {
+    on_window_later(view, move |w| unsafe {
         let look: id = if system {
             nil
         } else {
@@ -267,18 +294,15 @@ pub fn window_follows(view: HWND, system: bool, dark: bool) {
             msg_send![class!(NSAppearance), appearanceNamed: name]
         };
         let _: () = msg_send![w, setAppearance: look];
-    }
+    });
 }
 
 pub fn bring_to_front(view: HWND) {
-    unsafe {
+    on_window_later(view, |w| unsafe {
         let ns_app: id = msg_send![class!(NSApplication), sharedApplication];
         let _: () = msg_send![ns_app, activateIgnoringOtherApps: YES];
-        let w = ns_window(view);
-        if !w.is_null() {
-            let _: () = msg_send![w, makeKeyAndOrderFront: nil];
-        }
-    }
+        let _: () = msg_send![w, makeKeyAndOrderFront: nil];
+    });
 }
 
 /// The tray process: menu bar only, never in the Dock or app switcher. Called once GPUI has

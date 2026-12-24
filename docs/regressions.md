@@ -47,6 +47,7 @@ tools/lint.
 | Every icon in the window was an empty box on a Mac: Segoe Fluent Icons is not on macOS | 12-24 | fix/mac-ui | lint:icon-mac-font (the bundled Mac font draws every I_ icon), dM::the_mac_window_loads_its_own_icon_font | partly manual (looking at the pages) |
 | Text on a Mac was Helvetica with no bold weights, and the wordmark lost its typeface: "Segoe UI" and "Fraunces NonWonky" are Windows names. The smallest window squeezed text to a few letters a line (wider minimum on a Mac) | 12-24 | fix/mac-ui | dM::every_font_name_comes_from_the_platform_module | partly manual (looking at the pages) |
 | Two Voxa icons in the Dock on a Mac: GPUI makes every app Regular at launch, so LSUIElement was ignored; and the window process stayed after its window closed | 12-24 | fix/mac-ui | dM::only_the_window_process_is_in_the_dock | partly manual (looking at the Dock) |
+| "RefCell already borrowed" in the log at every start on a Mac: showing the strip and setting the window's look called AppKit inside a GPUI update, and AppKit called GPUI straight back | 12-24 | fix/mac-ui | dM::mac_window_calls_wait_for_the_update_to_end | partly manual (reading the log) |
 
 ### Desktop strip, focus and windows
 
