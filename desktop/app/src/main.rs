@@ -2113,7 +2113,7 @@ impl Voxa {
                 .border_1()
                 .border_color(rgba(th.line_input_a))
                 .shadow_lg()
-                .font_family("Segoe UI")
+                .font_family(os::UI_FONT)
                 .text_size(px(14.))
                 .text_color(rgb(th.text))
                 .children(row),
@@ -2165,7 +2165,7 @@ fn run_window(tour: bool, splash: bool) {
         let options = WindowOptions {
             titlebar: Some(TitlebarOptions { title: Some("Voxa".into()), ..Default::default() }),
             window_bounds: Some(WindowBounds::centered(size(px(1100.), px(760.)), cx)),
-            window_min_size: Some(size(px(760.), px(520.))),
+            window_min_size: Some(size(px(os::WINDOW_MIN.0), px(os::WINDOW_MIN.1))),
             focus: true,
             show: true,
             kind: WindowKind::Normal,
@@ -2611,6 +2611,21 @@ mod tests {
             let allowed = if f == "main.rs" { 2 } else { 0 }; // signin_exe itself, and this test's assert
             assert_eq!(hits, allowed, "{f} hard-codes the Windows sign-in program name; use signin_exe(cfg!(windows))");
         }
+    }
+
+    /// "Segoe UI" was hard-coded and macOS fell back to Helvetica with no bold weights: every font
+    /// name comes from the platform module (os::UI_FONT, ICON_FONT, BRAND_FONT).
+    #[test]
+    fn every_font_name_comes_from_the_platform_module() {
+        for (f, src) in [("main.rs", include_str!("main.rs")), ("home.rs", include_str!("home.rs")), ("tour.rs", include_str!("home/tour.rs")), ("greet_view.rs", include_str!("home/greet_view.rs"))] {
+            assert!(!src.contains(concat!("font_family", "(\"")), "{f} hard-codes a font name; use os::UI_FONT");
+        }
+        #[cfg(windows)]
+        assert_eq!(super::os::WINDOW_MIN, (760., 520.));
+        #[cfg(windows)]
+        assert_eq!((super::os::UI_FONT, super::os::ICON_FONT, super::os::BRAND_FONT), ("Segoe UI", "Segoe Fluent Icons", "Fraunces NonWonky"));
+        #[cfg(target_os = "macos")]
+        assert_eq!(super::os::UI_FONT, ".SystemUIFont");
     }
 
     /// macOS has no Segoe Fluent Icons: without its own font every icon was an empty box.

@@ -45,6 +45,7 @@ tools/lint.
 | Bug in plain words | Found | Fix | Guarding test or lint | Kind |
 |---|---|---|---|---|
 | Every icon in the window was an empty box on a Mac: Segoe Fluent Icons is not on macOS | 12-24 | fix/mac-ui | lint:icon-mac-font (the bundled Mac font draws every I_ icon), dM::the_mac_window_loads_its_own_icon_font | partly manual (looking at the pages) |
+| Text on a Mac was Helvetica with no bold weights, and the wordmark lost its typeface: "Segoe UI" and "Fraunces NonWonky" are Windows names. The smallest window squeezed text to a few letters a line (wider minimum on a Mac) | 12-24 | fix/mac-ui | dM::every_font_name_comes_from_the_platform_module | partly manual (looking at the pages) |
 
 ### Desktop strip, focus and windows
 

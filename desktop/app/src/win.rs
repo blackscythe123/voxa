@@ -8,6 +8,12 @@ pub use crate::common::*;
 
 /// The font the I_ icons in home.rs are drawn from: comes with Windows 11.
 pub const ICON_FONT: &str = "Segoe Fluent Icons";
+/// The text font.
+pub const UI_FONT: &str = "Segoe UI";
+/// Fraunces (the "voxa" wordmark), by the family name DirectWrite gives the bundled file.
+pub const BRAND_FONT: &str = "Fraunces NonWonky";
+/// The Voxa window's smallest size.
+pub const WINDOW_MIN: (f32, f32) = (760., 520.);
 
 pub const START_AT_LOGIN: &str = "Start with Windows";
 pub const START_AT_LOGIN_LONG: &str = "Start Voxa when I sign in to Windows";

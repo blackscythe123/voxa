@@ -22,6 +22,13 @@ pub type HWND = *mut c_void;
 /// macOS has no Segoe Fluent Icons (and its licence forbids bundling it): Microsoft's MIT licensed
 /// Fluent UI System Icons, at the same code points (tools/icons/make_mac_font.py).
 pub const ICON_FONT: &str = "Voxa Icons";
+/// The text font: GPUI's name for the system font (San Francisco). "Segoe UI" fell back to
+/// Helvetica, without its bold weights.
+pub const UI_FONT: &str = ".SystemUIFont";
+/// Fraunces (the "voxa" wordmark), by the family name Core Text gives the bundled file.
+pub const BRAND_FONT: &str = "Fraunces";
+/// The Voxa window's smallest size: any narrower and rows squeeze their text to a few letters.
+pub const WINDOW_MIN: (f32, f32) = (960., 520.);
 pub static ICON_FONT_FILE: &[u8] = include_bytes!("../assets/voxa-icons-mac.ttf");
 
 pub const START_AT_LOGIN: &str = "Open at login";

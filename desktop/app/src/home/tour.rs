@@ -296,7 +296,7 @@ impl Home {
             .border_1()
             .border_color(rgba(p().line_a))
             .shadow_lg()
-            .font_family("Segoe UI")
+            .font_family(crate::os::UI_FONT)
             .child(progress)
             .child(div().mt(px(14.)).flex().items_center().gap(px(8.)).when(advancing, |d| d.child(icon(I_CHECK, 14.).text_color(rgb(p().good)))).child(div().text_size(px(17.)).font_weight(FontWeight::SEMIBOLD).child(title)))
             .child(div().mt(px(6.)).text_size(px(14.)).line_height(px(20.)).text_color(rgb(p().body)).child(body))

@@ -192,7 +192,7 @@ impl Render for BarTip {
             .border_1()
             .border_color(rgba(p().line_strong_a))
             .shadow_md()
-            .font_family("Segoe UI")
+            .font_family(crate::os::UI_FONT)
             .child(div().text_size(px(14.)).font_weight(FontWeight::SEMIBOLD).text_color(rgb(p().text)).child(self.value.clone()))
             .child(div().text_size(px(12.)).text_color(rgb(p().muted)).child(self.period.clone()))
             .when(!self.extra.is_empty(), |d| d.child(div().mt(px(2.)).text_size(px(12.)).text_color(rgb(p().muted)).child(self.extra.clone())))
@@ -633,6 +633,8 @@ fn info_bar(kind: Bar, title: &str, body: &str, action: Option<AnyElement>, clos
         .child(
             div()
                 .flex_1()
+                // macOS: the text wraps rather than pushing the button off a narrow window.
+                .map(|d| if cfg!(target_os = "macos") { d.min_w(px(0.)) } else { d })
                 .text_size(px(14.))
                 .line_height(px(20.))
                 .child(div().font_weight(FontWeight::SEMIBOLD).child(title.to_string()))
@@ -2564,7 +2566,7 @@ impl Render for Home {
             .track_focus(&self.focus)
             .on_key_down(cx.listener(Self::on_key))
             .size_full()
-            .font_family("Segoe UI")
+            .font_family(crate::os::UI_FONT)
             .text_color(rgb(p().text))
             .bg(rgb(p().nav));
         let content = match self.page {
@@ -2586,7 +2588,7 @@ impl Render for Home {
             .flex()
             .flex_col()
             .gap(px(2.))
-            .child(div().px(px(12.)).pt(px(8.)).pb(px(14.)).font_family("Fraunces NonWonky").font_weight(FontWeight::SEMIBOLD).text_size(px(24.)).child("voxa"))
+            .child(div().px(px(12.)).pt(px(8.)).pb(px(14.)).font_family(crate::os::BRAND_FONT).font_weight(FontWeight::SEMIBOLD).text_size(px(24.)).child("voxa"))
             .child(self.nav_item("nav-home", I_HOME, "Home", Page::Home, cx))
             .child(self.nav_item("nav-history", I_HISTORY, "History", Page::History, cx))
             .child(self.nav_item("nav-insights", I_INSIGHTS, "Insights", Page::Insights, cx))
@@ -2783,6 +2785,6 @@ struct Tip(&'static str);
 
 impl Render for Tip {
     fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
-        div().px(px(8.)).py(px(4.)).rounded(px(4.)).bg(rgb(p().card)).border_1().border_color(rgba(p().line_strong_a)).shadow_md().font_family("Segoe UI").text_size(px(12.)).text_color(rgb(p().text)).child(self.0)
+        div().px(px(8.)).py(px(4.)).rounded(px(4.)).bg(rgb(p().card)).border_1().border_color(rgba(p().line_strong_a)).shadow_md().font_family(crate::os::UI_FONT).text_size(px(12.)).text_color(rgb(p().text)).child(self.0)
     }
 }
