@@ -2126,6 +2126,15 @@ impl Voxa {
 /// The display face, embedded once for both processes.
 static FRAUNCES: &[u8] = include_bytes!("../assets/Fraunces.ttf");
 
+/// The fonts the Voxa window needs that the system doesn't have.
+fn window_fonts() -> Vec<std::borrow::Cow<'static, [u8]>> {
+    vec![
+        std::borrow::Cow::Borrowed(FRAUNCES),
+        #[cfg(target_os = "macos")]
+        std::borrow::Cow::Borrowed(os::ICON_FONT_FILE),
+    ]
+}
+
 fn run_window(tour: bool, splash: bool) {
     if !os::single_window_instance() {
         return; // already open: it was asked to come to the front
@@ -2133,7 +2142,9 @@ fn run_window(tour: bool, splash: bool) {
     Application::new().run(move |cx: &mut App| {
         os::show_in_dock();
         input::bind_keys(cx);
-        let _ = cx.text_system().add_fonts(vec![std::borrow::Cow::Borrowed(FRAUNCES)]);
+        if let Err(e) = cx.text_system().add_fonts(window_fonts()) {
+            os::log(&format!("FAIL loading the window's fonts: {e}"));
+        }
         let backend = cx.new(Backend::new);
         let start_tour = tour || !backend.read(cx).settings.onboarded;
         let mut first = Page::Home;
@@ -2600,6 +2611,17 @@ mod tests {
             let allowed = if f == "main.rs" { 2 } else { 0 }; // signin_exe itself, and this test's assert
             assert_eq!(hits, allowed, "{f} hard-codes the Windows sign-in program name; use signin_exe(cfg!(windows))");
         }
+    }
+
+    /// macOS has no Segoe Fluent Icons: without its own font every icon was an empty box.
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn the_mac_window_loads_its_own_icon_font() {
+        assert!(super::window_fonts().iter().any(|f| f.as_ref() == super::os::ICON_FONT_FILE));
+        assert_ne!(super::os::ICON_FONT, "Segoe Fluent Icons");
+        // The family name the elements ask for is the one in the file's name table.
+        let name: Vec<u8> = super::os::ICON_FONT.encode_utf16().flat_map(u16::to_be_bytes).collect();
+        assert!(super::os::ICON_FONT_FILE.windows(name.len()).any(|w| w == name));
     }
 
     #[test]

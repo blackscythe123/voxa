@@ -19,6 +19,11 @@ pub use crate::common::*;
 /// Process id (front app) or NSView pointer (GPUI window), carried as a pointer.
 pub type HWND = *mut c_void;
 
+/// macOS has no Segoe Fluent Icons (and its licence forbids bundling it): Microsoft's MIT licensed
+/// Fluent UI System Icons, at the same code points (tools/icons/make_mac_font.py).
+pub const ICON_FONT: &str = "Voxa Icons";
+pub static ICON_FONT_FILE: &[u8] = include_bytes!("../assets/voxa-icons-mac.ttf");
+
 pub const START_AT_LOGIN: &str = "Open at login";
 pub const START_AT_LOGIN_LONG: &str = "Open Voxa when I log in";
 pub const START_AT_LOGIN_SUB: &str = "Opens quietly in the menu bar when you log in";

@@ -60,6 +60,8 @@ ASSETS: dict[str, tuple[str, str, tuple[str, ...], tuple[str, ...]]] = {
     "desktop/app/assets/Fraunces.ttf": ("Fraunces font", "OFL-1.1", ("windows", "macos"), ("desktop/app/assets/OFL-Fraunces.txt",)),
     "android/app/src/main/res/font/manrope_bold.ttf": ("Manrope font", "OFL-1.1", ("android",), ("android/app/OFL-Manrope.txt",)),
     "android/app/src/main/res/font/manrope_medium.ttf": ("Manrope font", "OFL-1.1", ("android",), ("android/app/OFL-Manrope.txt",)),
+    # The Mac window's icons (macOS has no Segoe Fluent Icons), built by tools/icons/make_mac_font.py.
+    "desktop/app/assets/voxa-icons-mac.ttf": ("Fluent UI System Icons", "MIT", ("macos",), (f"{TEXTS_DIR}/fluentui-system-icons-LICENSE.txt",)),
     # Embedded by voxa-vad, which only the desktop links (Android builds voxa-ffi without `vad`).
     "core/voxa-vad/model/silero_vad.onnx": ("Silero VAD model", "MIT", ("windows", "macos"), (f"{TEXTS_DIR}/silero-vad-LICENSE.txt",)),
     # Downloaded at build time (desktop/windows/fetch-onnxruntime.ps1, desktop/macos/package.sh), shipped next to the app.

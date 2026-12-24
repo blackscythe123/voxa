@@ -40,6 +40,12 @@ tools/lint.
 
 ## Bugs
 
+### Desktop on macOS
+
+| Bug in plain words | Found | Fix | Guarding test or lint | Kind |
+|---|---|---|---|---|
+| Every icon in the window was an empty box on a Mac: Segoe Fluent Icons is not on macOS | 12-24 | fix/mac-ui | lint:icon-mac-font (the bundled Mac font draws every I_ icon), dM::the_mac_window_loads_its_own_icon_font | partly manual (looking at the pages) |
+
 ### Desktop strip, focus and windows
 
 | Bug in plain words | Found | Fix | Guarding test or lint | Kind |

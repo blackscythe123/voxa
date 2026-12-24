@@ -27,6 +27,7 @@ fn open_accessibility() {
 
 // Segoe Fluent Icons code points, each followed by Microsoft's name for its glyph. The pair is
 // checked (the test below and the icons lint): E88C, LanguageCht, drew a Chinese character, not a gift.
+// macOS draws the same code points from its own font (os::ICON_FONT): a new icon goes there too.
 const I_HISTORY: char = '\u{E81C}'; // History
 const I_HOME: char = '\u{E80F}'; // Home
 const I_WORDS: char = '\u{E82D}'; // Dictionary
@@ -423,7 +424,7 @@ pub fn shortcut_from(m: &gpui::Modifiers, key: &str) -> Option<String> {
 // ── building blocks ───────────────────────────────────────────────────────
 
 fn icon(c: char, size: f32) -> gpui::Div {
-    div().font_family("Segoe Fluent Icons").text_size(px(size)).child(c.to_string())
+    div().font_family(crate::os::ICON_FONT).text_size(px(size)).child(c.to_string())
 }
 
 /// The exclamation mark of a warning, drawn as a vector (a bar and a dot) in `color`. Never a

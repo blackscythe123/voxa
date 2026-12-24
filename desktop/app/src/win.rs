@@ -6,6 +6,9 @@ use std::ffi::c_void;
 
 pub use crate::common::*;
 
+/// The font the I_ icons in home.rs are drawn from: comes with Windows 11.
+pub const ICON_FONT: &str = "Segoe Fluent Icons";
+
 pub const START_AT_LOGIN: &str = "Start with Windows";
 pub const START_AT_LOGIN_LONG: &str = "Start Voxa when I sign in to Windows";
 pub const START_AT_LOGIN_SUB: &str = "Starts quietly in the tray when you sign in";
