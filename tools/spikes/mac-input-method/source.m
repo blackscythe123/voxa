@@ -11,7 +11,7 @@ int main(int c, char **v) {
         NSString *what = @(c > 1 ? v[1] : "state");
         if ([what isEqual:@"insert"]) {
             CFMessagePortRef p = CFMessagePortCreateRemote(NULL, CFSTR("app.voxa.spike.insert"));
-            NSString *m = [NSString stringWithFormat:@"%s\n%s", c > 3 ? v[3] : "(no bundle id)", v[2]];
+            NSString *m = [NSString stringWithFormat:@"%@\n%@", c > 3 ? @(v[3]) : @"(no bundle id)", @(v[2])];
             CFDataRef back = NULL;
             SInt32 e = p ? CFMessagePortSendRequest(p, 0, (__bridge CFDataRef)[m dataUsingEncoding:4], 1, 2, kCFRunLoopDefaultMode, &back) : -99;
             printf("insert -> %d %s\n", (int)e, back ? [[NSString alloc] initWithData:(__bridge NSData *)back encoding:4].UTF8String : "");
