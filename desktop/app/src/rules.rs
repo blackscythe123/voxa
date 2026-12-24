@@ -99,6 +99,12 @@ pub fn quick_retry(result: &Result<String, TranscribeError>, strip: bool) -> boo
     strip && matches!(result, Err(TranscribeError::Offline))
 }
 
+/// macOS: the strip says that Esc cancels, only while it does (Esc is let go while paused, and
+/// another app may hold it).
+pub fn esc_hint(mac: bool, esc_bound: bool) -> Option<&'static str> {
+    (mac && esc_bound).then_some("Esc to cancel")
+}
+
 /// The strip's words when the desktop knows more than the core: the paste was refused by an
 /// admin window, or another app holds the microphone.
 pub fn strip_override(state: &State, paste_refused: Option<JobId>, no_access: Option<PasteAccess>, mic_note: Option<MicNote>) -> Option<StripText> {
@@ -431,6 +437,15 @@ mod tests {
         assert!(!quick_retry(&Err(TranscribeError::Timeout), true));
         assert!(quick_retry(&Err(TranscribeError::Offline), true));
         assert!(!quick_retry(&Err(TranscribeError::Offline), false), "background takes wait their turn instead");
+    }
+
+    /// Esc cancels a recording from any app: the strip says so on a Mac, never when Esc does
+    /// nothing, and the Windows strip is unchanged.
+    #[test]
+    fn the_mac_strip_says_that_esc_cancels_only_while_it_does() {
+        assert_eq!(esc_hint(true, true), Some("Esc to cancel"));
+        assert_eq!(esc_hint(true, false), None);
+        assert_eq!((esc_hint(false, true), esc_hint(false, false)), (None, None));
     }
 
     /// macOS drops the keys of an app it doesn't allow to paste: said on the strip, with a way to

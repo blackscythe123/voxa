@@ -2073,7 +2073,14 @@ impl Voxa {
                 let paused = *paused;
                 let app = flow.job(*job).map(|j| j.target.app.clone()).unwrap_or_default();
                 let secs = self.talk_time().as_secs();
-                row.push(div().text_size(px(12.)).text_color(rgb(th.strip_muted)).child(app).into_any_element());
+                let esc = rules::esc_hint(cfg!(target_os = "macos"), self.esc_bound);
+                row.push(match esc {
+                    Some(hint) => {
+                        let lines = div().flex().flex_col().text_size(px(12.)).line_height(px(16.));
+                        lines.child(div().text_color(rgb(th.strip_muted)).child(app)).child(div().child(hint)).into_any_element()
+                    }
+                    None => div().text_size(px(12.)).text_color(rgb(th.strip_muted)).child(app).into_any_element(),
+                });
                 // This pass's levels: the last (tick + 1) ticks.
                 let tick = self.frame as usize % QUILL_CYCLE;
                 let pass: Vec<f32> = self.levels.iter().skip(self.levels.len().saturating_sub(tick + 1)).copied().collect();
