@@ -964,6 +964,9 @@ pub fn accessibility_trusted() -> bool {
     true
 }
 pub fn ask_to_paste() {}
+pub fn insert_with_input_method(_text: &str) -> Result<(), String> {
+    Err(String::new())
+}
 /// Only macOS has a "copy only" mode.
 pub fn copy_text(_text: &str) -> bool {
     false

@@ -1045,7 +1045,7 @@ impl Voxa {
                 })
                 .detach();
             }
-            Effect::Paste { job, text, .. } if !self.pastes() => {
+            Effect::Paste { job, text, .. } if !self.pastes() && !cfg!(target_os = "macos") => {
                 let result = self.copy_only(job, &text);
                 self.handle(Event::Delivered { job, result }, cx);
             }
@@ -1259,6 +1259,20 @@ impl Voxa {
     }
 
     fn paste(&mut self, job: JobId, text: &str) -> Delivery {
+        // SPIKE: through the input method, or copied. Never Cmd+V, so the test shows only that.
+        if cfg!(target_os = "macos") {
+            return match os::insert_with_input_method(text) {
+                Ok(()) => {
+                    os::log(&format!("inserted by the input method into {}", os::describe(os::foreground())));
+                    self.copied = None;
+                    Delivery::Pasted
+                }
+                Err(why) => {
+                    os::log(&format!("not inserted: {why}"));
+                    self.copy_only(job, text)
+                }
+            };
+        }
         if !self.pastes() {
             return self.copy_only(job, text);
         }

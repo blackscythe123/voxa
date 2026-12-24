@@ -16,9 +16,13 @@ Still open:
 - VS Code, Chrome, Word, Slack and terminals, and password fields (macOS is expected to block those).
 - The first activation in an app: the first version once inserted into the wrong app after a focus
   change, so the target app is now checked before every insert.
-- Voxa to input method: the spike uses a notification any app could send. A real one needs XPC and
+- Voxa to input method: the spike uses a message port any app could send to. A real one needs XPC and
   a check of the caller's code signature.
 - Installing and updating a second bundle in `~/Library/Input Methods`, signed and notarized.
+
+On this branch a dictation in the Mac app goes through the input method when it is on, and is copied
+when it is not or when the cursor is in another app. It never presses Cmd+V, so "Paste for me" does
+nothing here.
 
 `./build.sh <folder>` builds and installs nothing. To try it, copy `VoxaSpike.app` to
 `~/Library/Input Methods`, then `source register`, `source enable`, turn it on in Settings,

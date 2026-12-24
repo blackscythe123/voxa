@@ -563,6 +563,41 @@ pub fn settings_in_front() -> bool {
     bundle_id(foreground()) == "com.apple.systempreferences"
 }
 
+// ── SPIKE: the input method (tools/spikes/mac-input-method) ──────────────
+
+type CFRef = *const c_void;
+#[link(name = "CoreFoundation", kind = "framework")]
+unsafe extern "C" {
+    fn CFMessagePortCreateRemote(allocator: CFRef, name: CFRef) -> CFRef;
+    fn CFMessagePortSendRequest(port: CFRef, kind: i32, data: CFRef, send: f64, receive: f64, reply_mode: CFRef, reply: *mut CFRef) -> i32;
+    static kCFRunLoopDefaultMode: CFRef;
+    fn CFRelease(what: CFRef);
+}
+
+/// Ask Voxa's input method to put `text` at the cursor of the app in front. Err: why it didn't.
+pub fn insert_with_input_method(text: &str) -> Result<(), String> {
+    use core_foundation::base::TCFType;
+    use core_foundation::data::CFData;
+    use core_foundation::string::CFString;
+    let bundle = bundle_id(foreground());
+    let message = CFData::from_buffer(format!("{bundle}\n{text}").as_bytes());
+    let name = CFString::new("app.voxa.spike.insert");
+    let answer = unsafe {
+        let port = CFMessagePortCreateRemote(std::ptr::null(), name.as_concrete_TypeRef() as CFRef);
+        if port.is_null() {
+            return Err("the input method is off".into());
+        }
+        let mut reply: CFRef = std::ptr::null();
+        let status = CFMessagePortSendRequest(port, 0, message.as_concrete_TypeRef() as CFRef, 1.0, 2.0, kCFRunLoopDefaultMode, &mut reply);
+        CFRelease(port);
+        if status != 0 || reply.is_null() {
+            return Err(format!("the input method didn't answer ({status})"));
+        }
+        String::from_utf8_lossy(CFData::wrap_under_create_rule(reply as _).bytes()).into_owned()
+    };
+    if answer == "ok" { Ok(()) } else { Err(answer) }
+}
+
 // ── which site, which agent ──────────────────────────────────────────────
 
 fn osascript(script: &str) -> Option<String> {

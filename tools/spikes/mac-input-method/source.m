@@ -10,8 +10,11 @@ int main(int c, char **v) {
     @autoreleasepool {
         NSString *what = @(c > 1 ? v[1] : "state");
         if ([what isEqual:@"insert"]) {
-            [NSDistributedNotificationCenter.defaultCenter postNotificationName:@"app.voxa.spike.insert" object:@(v[2]) userInfo:@{@"app": c > 3 ? @(v[3]) : @"(no bundle id)"} deliverImmediately:YES];
-            [NSRunLoop.currentRunLoop runUntilDate:[NSDate dateWithTimeIntervalSinceNow:.2]];
+            CFMessagePortRef p = CFMessagePortCreateRemote(NULL, CFSTR("app.voxa.spike.insert"));
+            NSString *m = [NSString stringWithFormat:@"%s\n%s", c > 3 ? v[3] : "(no bundle id)", v[2]];
+            CFDataRef back = NULL;
+            SInt32 e = p ? CFMessagePortSendRequest(p, 0, (__bridge CFDataRef)[m dataUsingEncoding:4], 1, 2, kCFRunLoopDefaultMode, &back) : -99;
+            printf("insert -> %d %s\n", (int)e, back ? [[NSString alloc] initWithData:(__bridge NSData *)back encoding:4].UTF8String : "");
             return 0;
         }
         OSStatus r = 0;
