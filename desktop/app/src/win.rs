@@ -12,6 +12,8 @@ pub const ICON_FONT: &str = "Segoe Fluent Icons";
 pub const UI_FONT: &str = "Segoe UI";
 /// Fraunces (the "voxa" wordmark), by the family name DirectWrite gives the bundled file.
 pub const BRAND_FONT: &str = "Fraunces NonWonky";
+/// The width of the strip's (transparent) window; strip_rules::STRIP_SIZE.
+pub const STRIP_WIDTH: f32 = 760.;
 /// The Voxa window's smallest size.
 pub const WINDOW_MIN: (f32, f32) = (760., 520.);
 

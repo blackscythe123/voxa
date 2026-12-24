@@ -2295,14 +2295,14 @@ fn follow_os_appearance(window: &mut Window, cx: &mut Context<Voxa>) {
 
 /// Where the strip sits: bottom centre of the main screen.
 fn strip_origin(cx: &App) -> gpui::Point<gpui::Pixels> {
-    let (w, h) = (px(760.), px(84.));
+    let (w, h) = (px(os::STRIP_WIDTH), px(84.));
     let db = cx.primary_display().expect("display").bounds();
     point(db.origin.x + (db.size.width - w) / 2., db.origin.y + db.size.height - h - px(64.))
 }
 
 fn strip_options(origin: gpui::Point<gpui::Pixels>) -> WindowOptions {
     WindowOptions {
-        window_bounds: Some(WindowBounds::Windowed(Bounds { origin, size: size(px(760.), px(84.)) })),
+        window_bounds: Some(WindowBounds::Windowed(Bounds { origin, size: size(px(os::STRIP_WIDTH), px(84.)) })),
         titlebar: None,
         focus: false,
         show: true,

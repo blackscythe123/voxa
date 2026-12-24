@@ -27,6 +27,9 @@ pub const ICON_FONT: &str = "Voxa Icons";
 pub const UI_FONT: &str = ".SystemUIFont";
 /// Fraunces (the "voxa" wordmark), by the family name Core Text gives the bundled file.
 pub const BRAND_FONT: &str = "Fraunces";
+/// The width of the strip's (transparent) window: at 760 the paused strip filled it, and a longer
+/// app name cut off both ends.
+pub const STRIP_WIDTH: f32 = 920.;
 /// The Voxa window's smallest size: any narrower and rows squeeze their text to a few letters.
 pub const WINDOW_MIN: (f32, f32) = (960., 520.);
 pub static ICON_FONT_FILE: &[u8] = include_bytes!("../assets/voxa-icons-mac.ttf");
