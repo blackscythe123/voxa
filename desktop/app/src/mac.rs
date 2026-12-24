@@ -281,6 +281,35 @@ pub fn bring_to_front(view: HWND) {
     }
 }
 
+/// The tray process: menu bar only, never in the Dock or app switcher. Called once GPUI has
+/// started, because GPUI makes every app Regular at launch, whatever Info.plist's LSUIElement says.
+pub fn stay_out_of_dock() {
+    unsafe {
+        let ns_app: id = msg_send![class!(NSApplication), sharedApplication];
+        let ok: bool = msg_send![ns_app, setActivationPolicy: 1i64]; // Accessory
+        if !ok {
+            log("FAIL the tray process could not leave the Dock");
+        }
+    }
+}
+
+/// Voxa opened again from Finder, Launchpad or the Dock while it runs: macOS tells the running
+/// process instead of starting another, so it asks for the window the way a second launch does.
+pub fn watch_reopen(app: &gpui::Application) {
+    app.on_reopen(|_| OPEN_REQUESTED.store(true, std::sync::atomic::Ordering::Relaxed));
+}
+
+/// macOS keeps an app running after its last window closes: end the window process, or it stays
+/// in the Dock and the next "Open Voxa" finds a process with no window.
+pub fn quit_with_window(cx: &gpui::App) {
+    cx.on_window_closed(|cx| {
+        if cx.windows().is_empty() {
+            cx.quit();
+        }
+    })
+    .detach();
+}
+
 /// The window process shows in the Dock and app switcher while open; the tray process doesn't.
 pub fn show_in_dock() {
     unsafe {

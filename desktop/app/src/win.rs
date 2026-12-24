@@ -946,6 +946,12 @@ pub fn window_ptr(w: &gpui::Window) -> Option<HWND> {
 
 /// The window process shows in the taskbar on its own; nothing to do on Windows.
 pub fn show_in_dock() {}
+/// The tray process has no taskbar button; nothing to do on Windows.
+pub fn stay_out_of_dock() {}
+/// A second launch asks by itself (see `single_instance`); nothing to do on Windows.
+pub fn watch_reopen(_app: &gpui::Application) {}
+/// GPUI ends the process with its last window on Windows.
+pub fn quit_with_window(_cx: &gpui::App) {}
 
 /// Windows can always paste with SendInput; nothing to ask for.
 pub fn can_paste() -> bool {

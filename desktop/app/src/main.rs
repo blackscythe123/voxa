@@ -2139,8 +2139,11 @@ fn run_window(tour: bool, splash: bool) {
     if !os::single_window_instance() {
         return; // already open: it was asked to come to the front
     }
-    Application::new().run(move |cx: &mut App| {
+    let app = Application::new();
+    os::watch_reopen(&app);
+    app.run(move |cx: &mut App| {
         os::show_in_dock();
+        os::quit_with_window(cx);
         input::bind_keys(cx);
         if let Err(e) = cx.text_system().add_fonts(window_fonts()) {
             os::log(&format!("FAIL loading the window's fonts: {e}"));
@@ -2413,7 +2416,10 @@ fn main() {
         os::log("handing over to the update installer");
         return;
     }
-    Application::new().run(move |cx: &mut App| {
+    let app = Application::new();
+    os::watch_reopen(&app);
+    app.run(move |cx: &mut App| {
+        os::stay_out_of_dock();
         let fonts = cx.text_system().add_fonts(vec![std::borrow::Cow::Borrowed(FRAUNCES)]);
         os::log(&format!("fonts: {:?}; families with Fraunces: {:?}", fonts.err(), cx.text_system().all_font_names().into_iter().filter(|n| n.contains("Fraunces")).collect::<Vec<_>>()));
         let options = first_strip_options(strip_origin(cx));
@@ -2611,6 +2617,17 @@ mod tests {
             let allowed = if f == "main.rs" { 2 } else { 0 }; // signin_exe itself, and this test's assert
             assert_eq!(hits, allowed, "{f} hard-codes the Windows sign-in program name; use signin_exe(cfg!(windows))");
         }
+    }
+
+    /// GPUI makes every macOS app Regular, so the tray process sat in the Dock next to the window:
+    /// the tray leaves the Dock once GPUI has started, and the window process ends with its window.
+    #[test]
+    fn only_the_window_process_is_in_the_dock() {
+        let main = include_str!("main.rs");
+        let tray = &main[main.find("\nfn main() {").unwrap()..];
+        assert!(tray.find("app.run(move").unwrap() < tray.find("os::stay_out_of_dock();").unwrap(), "after GPUI starts, not before");
+        let window = &main[main.find("\nfn run_window(").unwrap()..main.find("\nfn strip_preview(").unwrap()];
+        assert!(window.contains("os::show_in_dock();") && window.contains("os::quit_with_window(cx);") && !window.contains("stay_out_of_dock"));
     }
 
     /// "Segoe UI" was hard-coded and macOS fell back to Helvetica with no bold weights: every font
