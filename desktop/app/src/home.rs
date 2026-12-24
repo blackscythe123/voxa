@@ -18,7 +18,7 @@ use crate::remote::Backend as Voxa;
 use crate::link::Command;
 use voxa_core::{Blocker, Network, Session};
 
-/// macOS: Privacy and Security, Accessibility (the bar after an update that changed the signature).
+/// macOS: the page where Voxa is allowed to paste (the bar after an update that changed the signature).
 fn open_accessibility() {
     #[cfg(target_os = "macos")]
     crate::os::open_accessibility_settings();
@@ -973,7 +973,7 @@ impl Home {
                 info_bar(
                     Bar::Warning,
                     crate::update::ACCESS_TITLE,
-                    crate::update::ACCESS_BODY,
+                    &crate::update::access_body(crate::os::paste_access_page()),
                     Some(wbtn("ib-access", "Open settings", true).on_click(|_, _, _| open_accessibility()).into_any_element()),
                     None,
                 )
@@ -1046,7 +1046,7 @@ impl Home {
             Status::Waiting(why) | Status::Failed(why) => (format!("{} of speech. {why}.", secs_label(e.secs)), true),
         };
         let note = match &e.status {
-            Status::Ready => Some(("Not pasted", "You had moved to another app, so Voxa kept it here. Copy it, or paste it where you need it.")),
+            Status::Ready => Some(("Not pasted", crate::os::NOT_PASTED_NOTE)),
             Status::Failed(_) => Some(("Not sent", "")),
             Status::Waiting(_) => Some(("Waiting", "")),
             Status::Pasted => None,

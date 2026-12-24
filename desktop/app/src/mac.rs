@@ -36,6 +36,9 @@ pub const START_AT_LOGIN_LONG: &str = "Open Voxa when I log in";
 pub const START_AT_LOGIN_SUB: &str = "Opens quietly in the menu bar when you log in";
 pub const MIC_MISSING_HINT: &str = "Plug one in, or choose the built-in one in System Settings, Sound.";
 pub const MIC_DENIED_HINT: &str = "Allow Voxa to use the microphone in System Settings, Privacy and Security.";
+/// History, under a dictation that wasn't pasted: another app was in front, or macOS doesn't allow
+/// Voxa to paste yet.
+pub const NOT_PASTED_NOTE: &str = "Voxa couldn't paste it, so it's kept here. Copy it, or paste it where you need it.";
 pub const SHORTCUT_RULE: &str = "Use Control or Option with a letter, number, Space or F-key";
 
 fn pid(h: HWND) -> i32 {
@@ -388,6 +391,14 @@ fn mark_transient() {
 pub fn paste_here(text: &str, keep: bool) -> crate::rules::PasteResult {
     use core_graphics::event::{CGEvent, CGEventFlags, CGEventTapLocation};
     use core_graphics::event_source::{CGEventSource, CGEventSourceStateID};
+    // Not allowed: macOS would drop the keys without a word. The text stays on the clipboard,
+    // whatever `keep` says, and nothing is sent.
+    let front = foreground();
+    if !may_paste_into(front) {
+        let copied = set_pasteboard_text(Some(text));
+        log(&format!("paste not allowed by macOS into {}: text left on the clipboard ({copied})", describe(front)));
+        return if copied { crate::rules::PasteResult::NoAccess } else { crate::rules::PasteResult::Failed };
+    }
     let pool = unsafe { NSAutoreleasePool::new(nil) };
     let before = pasteboard_text();
     let (kinds, _) = pasteboard_state();
@@ -436,19 +447,80 @@ pub fn commands_signalled() -> bool {
     false
 }
 
-/// Pasting into other apps needs the Accessibility permission. Asks for it (once) if missing.
-pub fn can_paste() -> bool {
+// ── the permission to paste ──────────────────────────────────────────────
+//
+// macOS drops Cmd+V from an app the user hasn't allowed to control others, without an error. Up to
+// 27.2 that is one switch, Accessibility. 27.3 split it: "Accessibility" lists only assistive
+// apps, everything else is under "System & App Protection Override" and can be allowed for all
+// apps or for chosen ones (https://developer.apple.com/news?id=oqng0zjk).
+
+#[link(name = "ApplicationServices", kind = "framework")]
+unsafe extern "C" {
+    fn AXIsProcessTrusted() -> bool;
+    fn AXIsProcessTrustedWithOptions(options: core_foundation::dictionary::CFDictionaryRef) -> bool;
+}
+
+/// A string constant that only newer versions of macOS have: looked up while running, so Voxa
+/// still starts on older ones.
+fn newer_constant(name: &CStr) -> Option<core_foundation::string::CFString> {
+    use core_foundation::base::TCFType;
+    use core_foundation::string::{CFString, CFStringRef};
+    unsafe extern "C" {
+        fn dlsym(handle: *mut c_void, symbol: *const std::os::raw::c_char) -> *mut c_void;
+    }
+    const RTLD_DEFAULT: *mut c_void = -2isize as *mut c_void;
+    unsafe {
+        let at = dlsym(RTLD_DEFAULT, name.as_ptr()) as *const CFStringRef;
+        if at.is_null() || (*at).is_null() { None } else { Some(CFString::wrap_under_get_rule(*at)) }
+    }
+}
+
+/// Whether macOS allows Voxa to control the app `bundle` (None: every app), and with `ask`, let
+/// macOS ask the user if it doesn't. Never cached: the user can change it at any time.
+fn may_control(bundle: Option<&str>, ask: bool) -> bool {
     use core_foundation::base::TCFType;
     use core_foundation::boolean::CFBoolean;
-    use core_foundation::dictionary::{CFDictionary, CFDictionaryRef};
+    use core_foundation::dictionary::CFDictionary;
     use core_foundation::string::CFString;
-    #[link(name = "ApplicationServices", kind = "framework")]
-    unsafe extern "C" {
-        fn AXIsProcessTrustedWithOptions(options: CFDictionaryRef) -> bool;
+    let mut options = vec![(CFString::new("AXTrustedCheckOptionPrompt").as_CFType(), CFBoolean::from(ask).as_CFType())];
+    // Before 27.3 the switch covers every app and there is no target to name.
+    if let (Some(key), Some(all)) = (newer_constant(c"kAXTrustedCheckOptionTargetBundleIdentifier"), newer_constant(c"kAXTrustedCheckTargetAllApplications")) {
+        options.push((key.as_CFType(), bundle.map(CFString::new).unwrap_or(all).as_CFType()));
     }
-    let key = CFString::new("AXTrustedCheckOptionPrompt");
-    let dict = CFDictionary::from_CFType_pairs(&[(key.as_CFType(), CFBoolean::true_value().as_CFType())]);
-    unsafe { AXIsProcessTrustedWithOptions(dict.as_concrete_TypeRef()) }
+    let options = CFDictionary::from_CFType_pairs(&options);
+    unsafe { AXIsProcessTrustedWithOptions(options.as_concrete_TypeRef()) }
+}
+
+/// Whether Voxa may paste into the app `h`. An app without a bundle id can't be allowed on its
+/// own, only with "all apps".
+pub fn may_paste_into(h: HWND) -> bool {
+    let bundle = bundle_id(h);
+    may_control(Some(bundle.as_str()).filter(|b| !b.is_empty()), false)
+}
+
+/// At start: whether Voxa may paste into any app at all. If not, macOS asks the user.
+pub fn can_paste() -> bool {
+    accessibility_trusted() || may_control(None, true)
+}
+
+/// Whether Voxa has the permission (from macOS 27.3: for at least one app), without asking for it.
+pub fn accessibility_trusted() -> bool {
+    unsafe { AXIsProcessTrusted() }
+}
+
+/// What this macOS calls the page in Privacy and Security where Voxa is allowed to paste.
+pub fn paste_access_page() -> &'static str {
+    if newer_constant(c"kAXTrustedCheckOptionTargetBundleIdentifier").is_some() { "System & App Protection Override" } else { "Accessibility" }
+}
+
+/// That page. macOS 27.3 kept its address and gave the new "Accessibility" page another one.
+pub fn open_accessibility_settings() {
+    open(std::ffi::OsStr::new("x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility"));
+}
+
+/// Whether System Settings is in front (the user has just allowed Voxa there).
+pub fn settings_in_front() -> bool {
+    bundle_id(foreground()) == "com.apple.systempreferences"
 }
 
 // ── which site, which agent ──────────────────────────────────────────────
@@ -651,15 +723,6 @@ pub fn spawn_detached(_program: &std::path::Path, _args: &[String]) -> std::io::
     Err(std::io::Error::new(std::io::ErrorKind::Unsupported, "macOS updates are installed by the user"))
 }
 
-/// Whether Voxa has the Accessibility grant, without asking for it.
-pub fn accessibility_trusted() -> bool {
-    #[link(name = "ApplicationServices", kind = "framework")]
-    unsafe extern "C" {
-        fn AXIsProcessTrusted() -> bool;
-    }
-    unsafe { AXIsProcessTrusted() }
-}
-
 /// The running app's designated requirement ("designated => ..."), read with codesign. None
 /// when not running from a signed bundle.
 pub fn designated_requirement() -> Option<String> {
@@ -669,10 +732,6 @@ pub fn designated_requirement() -> Option<String> {
     let out = std::process::Command::new("/usr/bin/codesign").arg("-d").arg("-r-").arg(&app).output().ok()?;
     let text = format!("{}{}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr));
     text.lines().find(|l| l.starts_with("designated =>")).map(|l| l.trim().to_string())
-}
-
-pub fn open_accessibility_settings() {
-    open(std::ffi::OsStr::new("x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility"));
 }
 
 pub fn open_mic_privacy() {

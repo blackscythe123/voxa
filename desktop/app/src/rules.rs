@@ -101,8 +101,23 @@ pub fn quick_retry(result: &Result<String, TranscribeError>, strip: bool) -> boo
 
 /// The strip's words when the desktop knows more than the core: the paste was refused by an
 /// admin window, or another app holds the microphone.
-pub fn strip_override(state: &State, paste_refused: Option<JobId>, mic_note: Option<MicNote>) -> Option<StripText> {
+pub fn strip_override(state: &State, paste_refused: Option<JobId>, no_access: Option<PasteAccess>, mic_note: Option<MicNote>) -> Option<StripText> {
     match state {
+        State::NeedsYou(Problem::PasteFailed { job }) if no_access.is_some_and(|a| a.job == *job) => Some(if no_access.is_some_and(|a| a.allowed) {
+            StripText {
+                title: "Voxa can paste now".into(),
+                detail: Some("Click where the text goes, then paste".into()),
+                action: Some("Paste".into()),
+                dismissable: true,
+            }
+        } else {
+            StripText {
+                title: "macOS doesn't let Voxa paste here yet".into(),
+                detail: Some("It's copied, press Cmd+V. Allow Voxa to paste next time".into()),
+                action: Some("Open settings".into()),
+                dismissable: true,
+            }
+        }),
         State::NeedsYou(Problem::PasteFailed { job }) if paste_refused == Some(*job) => Some(StripText {
             title: "Couldn't paste into this window".into(),
             detail: Some("It's copied, press Ctrl+V".into()),
@@ -119,6 +134,13 @@ pub fn strip_override(state: &State, paste_refused: Option<JobId>, mic_note: Opt
     }
 }
 
+/// A dictation macOS didn't let Voxa paste, and whether the user has allowed it since.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct PasteAccess {
+    pub job: JobId,
+    pub allowed: bool,
+}
+
 /// What a paste did.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum PasteResult {
@@ -126,6 +148,10 @@ pub enum PasteResult {
     /// An admin window would drop the keys: the text was left on the clipboard instead.
     #[cfg_attr(not(windows), allow(dead_code))] // only Windows refuses (UIPI)
     Refused,
+    /// macOS doesn't allow Voxa to paste into this app: nothing was sent, the text was left on
+    /// the clipboard.
+    #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+    NoAccess,
     Failed,
 }
 
@@ -395,7 +421,7 @@ mod tests {
         assert_eq!(mic_failure(&MicError::InUse("x".into())), (Mic::Stopped, Some(MicNote::InUse)));
         assert_eq!(mic_failure(&MicError::Failed("x".into())).0, Mic::Stopped);
         assert_eq!(mic_failure(&MicError::Blocked("x".into())).0, Mic::Denied);
-        let t = strip_override(&State::Blocked(voxa_core::Blocker::MicStopped), None, Some(MicNote::InUse)).unwrap();
+        let t = strip_override(&State::Blocked(voxa_core::Blocker::MicStopped), None, None, Some(MicNote::InUse)).unwrap();
         assert_eq!(t.title, "Another app is using the microphone");
     }
 
@@ -405,6 +431,24 @@ mod tests {
         assert!(!quick_retry(&Err(TranscribeError::Timeout), true));
         assert!(quick_retry(&Err(TranscribeError::Offline), true));
         assert!(!quick_retry(&Err(TranscribeError::Offline), false), "background takes wait their turn instead");
+    }
+
+    /// macOS drops the keys of an app it doesn't allow to paste: said on the strip, with a way to
+    /// the setting, and offered again as soon as it is allowed.
+    #[test]
+    fn a_paste_macos_blocks_is_never_reported_as_pasted() {
+        let state = State::NeedsYou(Problem::PasteFailed { job: JobId(3) });
+        let words = |job, allowed| strip_override(&state, None, Some(PasteAccess { job: JobId(job), allowed }), None);
+        let blocked = words(3, false).unwrap();
+        assert_eq!((blocked.action.as_deref(), blocked.dismissable), (Some("Open settings"), true));
+        assert!(blocked.detail.unwrap().contains("It's copied, press Cmd+V"));
+        assert_eq!(words(3, true).unwrap().action.as_deref(), Some("Paste"));
+        assert!(words(4, false).is_none(), "an older dictation's answer says nothing about this one");
+        // Checked for the app in front, before any key is sent and whatever happens to the clipboard.
+        let mac = include_str!("mac.rs");
+        let paste = &mac[mac.find("pub fn paste_here(").unwrap()..];
+        let (check, keys) = (paste.find("if !may_paste_into(front)").unwrap(), paste.find("new_keyboard_event").unwrap());
+        assert!(check < keys && paste[check..keys].contains("PasteResult::NoAccess"));
     }
 
     /// Realworld 13: a paste into an admin window is reported as refused, with its own words.
@@ -417,9 +461,9 @@ mod tests {
         assert!(!paste_refused(medium, Integrity::Level(0x1000)), "a low (sandboxed) app accepts it");
         assert!(!paste_refused(HIGH, Integrity::Hidden), "an elevated Voxa can paste there");
         assert!(!paste_refused(medium, Integrity::Unknown));
-        let t = strip_override(&State::NeedsYou(Problem::PasteFailed { job: JobId(3) }), Some(JobId(3)), None).unwrap();
+        let t = strip_override(&State::NeedsYou(Problem::PasteFailed { job: JobId(3) }), Some(JobId(3)), None, None).unwrap();
         assert_eq!((t.title.as_str(), t.detail.as_deref()), ("Couldn't paste into this window", Some("It's copied, press Ctrl+V")));
-        assert!(strip_override(&State::NeedsYou(Problem::PasteFailed { job: JobId(4) }), Some(JobId(3)), None).is_none());
+        assert!(strip_override(&State::NeedsYou(Problem::PasteFailed { job: JobId(4) }), Some(JobId(3)), None, None).is_none());
     }
 
     /// Hunt 21: a check that read the old session never replaces a newer refreshed one.

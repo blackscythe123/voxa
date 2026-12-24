@@ -538,8 +538,11 @@ pub fn accessibility_bar(prev: Option<&str>, cur: &str, trusted: bool, pending: 
     (owed, owed)
 }
 
-pub const ACCESS_TITLE: &str = "Voxa needs Accessibility access again after the update.";
-pub const ACCESS_BODY: &str = "macOS treats the new version as a new app, so the switch can look on while it doesn't work. In System Settings, Privacy and Security, Accessibility, select Voxa, remove it with the minus button, then add it again.";
+pub const ACCESS_TITLE: &str = "Voxa needs your permission to paste again after the update.";
+/// `page`: what this macOS calls the page (os::paste_access_page).
+pub fn access_body(page: &str) -> String {
+    format!("macOS treats the new version as a new app, so the switch can look on while it doesn't work. In System Settings, Privacy and Security, {page}, select Voxa, remove it with the minus button, then add it again.")
+}
 
 // ── status line (copy deck, docs/updates.md) ─────────────────────────────
 
@@ -1423,9 +1426,10 @@ mod tests {
         assert_eq!(accessibility_bar(Some(b), a, true, false), (false, false), "changed but still trusted: no bar");
         assert_eq!(accessibility_bar(Some(a), a, false, true), (true, true), "owed from the last start until the grant is back");
         assert_eq!(accessibility_bar(Some(a), a, true, true), (false, false));
-        for s in [ACCESS_TITLE, ACCESS_BODY] {
+        let body = access_body("Accessibility");
+        for s in [ACCESS_TITLE, body.as_str()] {
             assert!(s.is_ascii() && !s.contains(" - "), "{s}");
         }
-        assert!(ACCESS_BODY.contains("remove it with the minus button, then add it again"));
+        assert!(body.contains("Privacy and Security, Accessibility, select Voxa, remove it with the minus button, then add it again"));
     }
 }

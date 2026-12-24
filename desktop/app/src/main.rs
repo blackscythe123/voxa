@@ -281,6 +281,8 @@ pub(crate) struct Voxa {
     after_check: Vec<u64>,
     /// The paste of this job was refused by an admin window: the strip says so.
     paste_refused: Option<JobId>,
+    /// macOS: the dictation it didn't allow Voxa to paste, for the strip's words and button.
+    paste_access: Option<rules::PasteAccess>,
     /// Why the mic wouldn't open, when the core's words aren't enough.
     mic_note: Option<rules::MicNote>,
     rebuild: rules::Rebuild,
@@ -404,9 +406,9 @@ impl Voxa {
             .build()
             .ok();
         let mic_name = built.as_ref().map(|m| m.device_name().to_string()).unwrap_or_else(|_| "No microphone".into());
-        // macOS: pasting into other apps needs the Accessibility permission (asks once).
+        // macOS: pasting into other apps needs the user's permission (macOS asks).
         if !fake_mode() && !os::can_paste() {
-            os::log("paste needs the Accessibility permission (System Settings > Privacy & Security)");
+            os::log(&format!("paste needs permission (System Settings > Privacy & Security > {})", os::paste_access_page()));
         }
 
         cx.spawn(async move |this, cx| loop {
@@ -464,6 +466,7 @@ impl Voxa {
                     }
                     // About once a second: the update check and the install gate (update.rs).
                     if v.command_tick % 25 == 0 {
+                        v.paste_access_tick(cx);
                         v.update_tick(cx);
                     }
                     // About every 10 s: the birthday wish at midnight.
@@ -636,6 +639,7 @@ impl Voxa {
             user_asked: Default::default(),
             after_check: Vec::new(),
             paste_refused: None,
+            paste_access: None,
             mic_note,
             rebuild: rules::Rebuild::default(),
             command_tick: 0,
@@ -1234,8 +1238,52 @@ impl Voxa {
                 self.paste_refused = Some(job);
                 Delivery::Failed
             }
-            rules::PasteResult::Failed => Delivery::Failed,
+            rules::PasteResult::NoAccess => {
+                self.paste_access = Some(rules::PasteAccess { job, allowed: false });
+                Delivery::Failed
+            }
+            rules::PasteResult::Failed => {
+                self.paste_access = None;
+                Delivery::Failed
+            }
         }
+    }
+
+    /// The blocked paste on the strip, if any: its permission can be given at any moment.
+    fn blocked_paste(&self) -> Option<rules::PasteAccess> {
+        self.paste_access.filter(|a| *self.flow.state() == State::NeedsYou(voxa_core::Problem::PasteFailed { job: a.job }))
+    }
+
+    /// The app a dictation was started in, as a window the platform module knows.
+    fn target_window(&self, job: JobId) -> Option<u64> {
+        self.flow.job(job).map(|j| j.target.window)
+    }
+
+    /// macOS: notice within a second that the user allowed Voxa to paste, no restart needed.
+    fn paste_access_tick(&mut self, cx: &mut Context<Self>) {
+        let Some(blocked) = self.blocked_paste() else { return };
+        let Some(target) = self.target_window(blocked.job) else { return };
+        let allowed = os::may_paste_into(target as _);
+        if allowed != blocked.allowed {
+            os::log(&format!("permission to paste: {}", if allowed { "given" } else { "taken away" }));
+            self.paste_access = Some(rules::PasteAccess { allowed, ..blocked });
+            cx.notify();
+        }
+    }
+
+    /// The strip's one button. For a paste macOS didn't allow it opens the settings page, and
+    /// once allowed it pastes: into the app the dictation started in if Settings is still in front.
+    fn strip_action(&mut self, cx: &mut Context<Self>) {
+        if let Some(blocked) = self.blocked_paste() {
+            if !blocked.allowed {
+                os::log("opening the settings page that lets Voxa paste");
+                return os::open_accessibility_settings();
+            }
+            if let Some(target) = self.target_window(blocked.job).filter(|_| os::settings_in_front()) {
+                os::switch_to(target as _);
+            }
+        }
+        self.handle(Event::Action, cx);
     }
 
     /// Start the next background upload when its turn comes (called every tick).
@@ -2018,7 +2066,7 @@ impl Voxa {
 
         let mut row: Vec<AnyElement> = vec![mark.into_any_element(), glyph(&state, self.frame)];
         // The desktop knows more than the core about an admin window or a mic held by another app.
-        let text = rules::strip_override(&state, self.paste_refused, self.mic_note).filter(|_| self.strip_preview.is_none()).or_else(|| strip_text(flow));
+        let text = rules::strip_override(&state, self.paste_refused, self.paste_access, self.mic_note).filter(|_| self.strip_preview.is_none()).or_else(|| strip_text(flow));
 
         match &state {
             State::Recording { job, paused, .. } => {
@@ -2085,7 +2133,7 @@ impl Voxa {
                     if let Some(a) = t.action.clone() {
                         row.push(
                             button("action", a, true)
-                                .on_click(cx.listener(|v, _: &ClickEvent, _, cx| v.handle(Event::Action, cx)))
+                                .on_click(cx.listener(|v, _: &ClickEvent, _, cx| v.strip_action(cx)))
                                 .into_any_element(),
                         );
                     }

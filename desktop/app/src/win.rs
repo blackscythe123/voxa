@@ -20,6 +20,8 @@ pub const START_AT_LOGIN_LONG: &str = "Start Voxa when I sign in to Windows";
 pub const START_AT_LOGIN_SUB: &str = "Starts quietly in the tray when you sign in";
 pub const MIC_MISSING_HINT: &str = "Plug one in, or turn on the built-in one in Windows settings.";
 pub const MIC_DENIED_HINT: &str = "Allow microphone access for desktop apps in Windows settings.";
+/// History, under a dictation that wasn't pasted.
+pub const NOT_PASTED_NOTE: &str = "You had moved to another app, so Voxa kept it here. Copy it, or paste it where you need it.";
 pub const SHORTCUT_RULE: &str = "Use Ctrl or Alt with a letter, number, Space or F-key";
 pub use crate::tab::{coding_agent, domain_of};
 
@@ -956,6 +958,16 @@ pub fn quit_with_window(_cx: &gpui::App) {}
 /// Windows can always paste with SendInput; nothing to ask for.
 pub fn can_paste() -> bool {
     true
+}
+pub fn may_paste_into(_h: HWND) -> bool {
+    true
+}
+pub fn paste_access_page() -> &'static str {
+    ""
+}
+pub fn open_accessibility_settings() {}
+pub fn settings_in_front() -> bool {
+    false
 }
 
 // ── the update gate (crate::update) ──────────────────────────────────────

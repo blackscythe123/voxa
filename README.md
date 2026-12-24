@@ -26,8 +26,10 @@ Always the newest version: [Windows](https://github.com/blackscythe123/voxa/rele
   click *More info* > *Run anyway*. It updates the old Voxa and keeps your history and sign-in.
 - **Mac:** drag Voxa to Applications and open it. macOS blocks it the first time (not notarized
   yet): open **System Settings > Privacy & Security**, scroll down and click **Open Anyway**. Allow
-  the microphone, and Accessibility so Voxa can paste. After an update macOS may ask for
-  Accessibility once more; Voxa tells you when.
+  the microphone, and let Voxa paste: in **Privacy & Security**, open **Accessibility**, or from
+  macOS 27.3 **System & App Protection Override** (its **Accessibility** page is only for assistive
+  apps), and add Voxa with **+** if it isn't listed. After an update macOS may ask once more; Voxa
+  tells you when.
 - **Android:** not sure which file? Take the universal one, it works on any phone. Open the APK
   on the phone; Android asks you to allow "Install unknown apps" for the app you opened it from
   (Files, Chrome, Drive or WhatsApp), and Play Protect may ask to scan it, which is fine. Send it as
