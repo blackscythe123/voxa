@@ -59,6 +59,7 @@ tools/lint.
 | "Type for me" on a Mac stopped after its first check: a caller that hung up before the answer ended the input method (SIGPIPE), and after an update or a crash macOS did not start it again. Voxa now opens it | 12-25 | 8e0624f | dMt::the_input_method_logs_no_text_and_reads_no_keys, dMt::macos_is_always_asked_from_a_new_process | partly manual (update Voxa or end VoxaInput, then dictate) |
 | "Type for me" turned off and on again on a Mac never came back on: macOS gives a process one snapshot of its keyboards | 12-25 | 8e0624f | dMt::macos_is_always_asked_from_a_new_process | partly manual (turn it off and on, then dictate) |
 | "Paste for me" on a Mac named a page macOS 27.0 to 27.2 does not have, and said "in the apps you allow" where the permission covers every app | 12-25 | 570515f | dRu::a_mac_copies_until_the_user_asks_voxa_to_paste | automated |
+| With "Paste for me" off, words still appeared by themselves on a Mac: "Type for me" was a second switch that does the same. Now one choice | 12-26 | 707f9d0 | dRu::a_mac_has_one_choice_for_what_happens_when_you_finish | automated |
 
 ### Desktop strip, focus and windows
 
