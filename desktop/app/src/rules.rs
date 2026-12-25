@@ -301,12 +301,23 @@ pub fn pastes_for_user(mac: bool, chosen: Option<bool>, allowed: impl FnOnce() -
     !mac || chosen.unwrap_or_else(allowed)
 }
 
+/// macOS's name for the page that lets Voxa paste. `per_app`: this macOS (27.3 on) allows it app
+/// by app; `major`: the macOS version, if known.
+pub fn access_page(per_app: bool, major: Option<u32>) -> &'static str {
+    match (per_app, major) {
+        (true, _) => "System & App Protection Override",
+        (false, Some(27..)) => "Device Control and Data Access",
+        _ => "Accessibility",
+    }
+}
+
 /// Settings, under "Paste for me": what it does, and what macOS will say about it.
 pub fn paste_setting_text(on: bool, allowed: bool, page: &str, types: bool) -> String {
-    let chosen_apps = if page == "Accessibility" { "" } else { " You can allow only the apps you dictate into." };
+    let chosen_apps = if page == "System & App Protection Override" { " You can allow only the apps you dictate into." } else { "" };
     match (on, allowed) {
         (false, _) if types => "Off: where Voxa can't type, your words are copied and you press Cmd+V.".into(),
         (false, _) => "Off: your words are copied and you press Cmd+V. Voxa needs no permission for that.".into(),
+        (true, true) if page != "System & App Protection Override" => "Voxa presses Cmd+V for you.".into(),
         (true, true) => format!("Voxa presses Cmd+V for you in the apps you allow in {page}. Elsewhere your words are copied."),
         (true, false) => format!("macOS has to allow it, in {page}: add Voxa with the plus button. macOS warns that an app allowed there could control your Mac. Voxa uses it only to press Cmd+V.{chosen_apps}"),
     }
@@ -653,6 +664,8 @@ mod tests {
         assert!(paste_setting_text(false, false, "Accessibility", false).contains("no permission"));
         assert!(paste_setting_text(true, false, "System & App Protection Override", false).contains("only the apps you dictate into"));
         assert!(!paste_setting_text(true, false, "Accessibility", false).contains("only the apps"), "before 27.3 it is all or nothing");
+        assert_eq!(paste_setting_text(true, true, "Accessibility", false), "Voxa presses Cmd+V for you.", "and then it covers every app");
+        assert_eq!([access_page(false, Some(15)), access_page(false, Some(27)), access_page(true, Some(27)), access_page(false, None)], ["Accessibility", "Device Control and Data Access", "System & App Protection Override", "Accessibility"]);
         // Nothing asks macOS for the permission at start; only the setting and the strip's button do.
         let main = include_str!("main.rs");
         assert!(!main.contains(concat!("can_", "paste()")));

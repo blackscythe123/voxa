@@ -480,7 +480,7 @@ pub fn commands_signalled() -> bool {
 // ── the permission to paste ──────────────────────────────────────────────
 //
 // macOS drops Cmd+V from an app the user hasn't allowed to control others, without an error. Up to
-// 27.2 that is one switch, Accessibility. 27.3 split it: "Accessibility" lists only assistive
+// 27.2 that is one switch (Accessibility, or Device Control and Data Access from 27.0). 27.3 split it: "Accessibility" lists only assistive
 // apps, everything else is under "System & App Protection Override" and can be allowed for all
 // apps or for chosen ones (https://developer.apple.com/news?id=oqng0zjk).
 
@@ -550,7 +550,12 @@ pub fn accessibility_trusted() -> bool {
 
 /// What this macOS calls the page in Privacy and Security where Voxa is allowed to paste.
 pub fn paste_access_page() -> &'static str {
-    if newer_constant(c"kAXTrustedCheckOptionTargetBundleIdentifier").is_some() { "System & App Protection Override" } else { "Accessibility" }
+    static PAGE: std::sync::OnceLock<&str> = std::sync::OnceLock::new();
+    PAGE.get_or_init(|| {
+        let version = std::process::Command::new("/usr/bin/sw_vers").arg("-productVersion").output();
+        let major = version.ok().and_then(|o| String::from_utf8_lossy(&o.stdout).split('.').next()?.trim().parse().ok());
+        crate::rules::access_page(newer_constant(c"kAXTrustedCheckOptionTargetBundleIdentifier").is_some(), major)
+    })
 }
 
 /// That page. macOS 27.3 kept its address and gave the new "Accessibility" page another one.

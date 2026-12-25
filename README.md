@@ -35,7 +35,8 @@ Always the newest version: [Windows](https://github.com/blackscythe123/voxa/rele
     you delete Voxa, and it removes itself.
   - **Optional, "Paste for me"**: Voxa presses Cmd+V for you. macOS only lets
     an app do that with a permission it describes as control of your Mac: **Privacy & Security >
-    System & App Protection Override** from macOS 27.3, **Accessibility** before. The warning is
+    System & App Protection Override** from macOS 27.3, **Device Control and Data Access** in 27.0 to
+    27.2, **Accessibility** before. The warning is
     real: an app allowed there could read and control other apps. Voxa uses it only to press Cmd+V
     ([paste_here](desktop/app/src/mac.rs)). From 27.3 you can allow only the apps you dictate into.
     After an update macOS may ask once more; Voxa tells you when.
