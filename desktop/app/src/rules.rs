@@ -4,7 +4,7 @@ use voxa_core::copy::StripText;
 use voxa_core::{Effect, Flow, JobId, JobState, Mic, Problem, State, TranscribeError};
 
 use crate::audio::{MicError, Trouble};
-use crate::store::{Status, NOT_REACHED, NO_SPEECH, RECORDING, WAITING_NETWORK, WAITING_SIGN_IN, WRITING};
+use crate::store::{Status, NOT_REACHED, NO_REPLY, NO_SPEECH, RECORDING, WAITING_NETWORK, WAITING_SIGN_IN, WRITING};
 
 /// The room's own loudness, learned from the mic, so the ink line moves for a voice and not for the
 /// room. A Mac's built-in mic hears a quiet room at about -37 dB, where the meter's fixed scale
@@ -104,7 +104,7 @@ pub fn history_row(state: &JobState, text_now: &str, held: bool) -> Option<(Stri
         JobState::Delivered(t) => Some((t.clone(), Status::Pasted)),
         JobState::Failed(e) if e.needs_sign_in() => waiting(WAITING_SIGN_IN),
         JobState::Failed(TranscribeError::Server(204)) => Some((String::new(), Status::Failed(NO_SPEECH.into()))),
-        JobState::Failed(_) => Some((String::new(), Status::Failed(NOT_REACHED.into()))),
+        JobState::Failed(e) => Some((String::new(), Status::Failed(failed_word(e, cfg!(target_os = "macos")).into()))),
         JobState::Discarded => None,
     }
 }
@@ -154,6 +154,35 @@ pub fn mic_failure(e: &MicError) -> (Mic, Option<MicNote>) {
 /// trying again would transcribe the same take twice. That waits for the user's Retry.
 pub fn quick_retry(result: &Result<String, TranscribeError>, strip: bool) -> bool {
     strip && matches!(result, Err(TranscribeError::Offline))
+}
+
+/// ChatGPT answered, but its reply had no text in it.
+pub const BLANK_REPLY: TranscribeError = TranscribeError::Server(200);
+
+/// macOS: a blank transcript for a recording with speech in it is ChatGPT's error, not silence. As
+/// a failed upload the recording is kept and can be sent again, as often as it takes.
+pub fn blank_is_an_error(result: Result<String, TranscribeError>, mac: bool, has_speech: impl FnOnce() -> bool) -> Result<String, TranscribeError> {
+    match result {
+        Ok(t) if mac && t.trim().is_empty() && has_speech() => Err(BLANK_REPLY),
+        other => other,
+    }
+}
+
+/// History's word for a failed upload.
+pub fn failed_word(e: &TranscribeError, mac: bool) -> &'static str {
+    if mac && *e == BLANK_REPLY { NO_REPLY } else { NOT_REACHED }
+}
+
+/// macOS: the strip after a blank reply.
+pub fn blank_reply_text(flow: &Flow, mac: bool) -> Option<StripText> {
+    let State::NeedsYou(Problem::Unreachable { job }) = flow.state() else { return None };
+    let blank = matches!(flow.job(*job).map(|j| &j.state), Some(JobState::Failed(e)) if *e == BLANK_REPLY);
+    (mac && blank).then(|| StripText {
+        title: "Response error. Please try again".into(),
+        detail: Some("Your recording is kept in History".into()),
+        action: Some("Try again".into()),
+        dismissable: true,
+    })
 }
 
 /// macOS: the strip says that Esc cancels, only while it does (Esc is let go while paused, and
@@ -664,5 +693,31 @@ mod tests {
         assert!((0..1500).all(|_| room.voice(1.0, true) > gate));
         // Windows: untouched.
         assert_eq!(room.voice(0.5, false), 0.5);
+    }
+
+    /// ChatGPT sent back no text for two takes full of speech, and Voxa blamed the microphone.
+    #[test]
+    fn a_blank_reply_to_speech_is_a_response_error_that_can_be_sent_again() {
+        let blank = || Ok::<_, TranscribeError>(" ".to_string());
+        assert_eq!(blank_is_an_error(blank(), true, || true), Err(BLANK_REPLY));
+        assert_eq!(blank_is_an_error(blank(), true, || false), blank(), "real silence stays no speech");
+        assert_eq!(blank_is_an_error(blank(), false, || panic!("Windows never looks")), blank());
+        assert_eq!(blank_is_an_error(Ok("hi".into()), true, || panic!("not needed")), Ok("hi".into()));
+
+        let mut f = Flow::new(voxa_core::Readiness { session: Session::Valid, network: voxa_core::Network::Up, mic: Mic::Granted });
+        f.handle(voxa_core::Event::Hotkey { target: voxa_core::Target { app: "Notes".into(), window: 1 } });
+        let State::Recording { job, .. } = *f.state() else { panic!("not recording") };
+        f.handle(voxa_core::Event::Stop);
+        // Again and again: every blank reply offers another try, and the recording stays.
+        for _ in 0..5 {
+            f.handle(voxa_core::Event::Transcribed { job, result: Err(BLANK_REPLY) });
+            let t = blank_reply_text(&f, true).unwrap();
+            assert_eq!((t.title.as_str(), t.action.as_deref()), ("Response error. Please try again", Some("Try again")));
+            assert!(blank_reply_text(&f, false).is_none(), "Windows keeps its words");
+            let fx = f.handle(voxa_core::Event::Action);
+            assert!(fx.contains(&Effect::Transcribe { job }), "{fx:?}");
+        }
+        assert_eq!((failed_word(&BLANK_REPLY, true), failed_word(&BLANK_REPLY, false)), (NO_REPLY, NOT_REACHED));
+        assert_eq!(failed_word(&TranscribeError::Timeout, true), NOT_REACHED);
     }
 }

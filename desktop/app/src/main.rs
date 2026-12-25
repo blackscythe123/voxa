@@ -1394,6 +1394,10 @@ impl Voxa {
                         std::thread::sleep(Duration::from_millis(wait));
                         result = gpt.transcribe(&session, audio.clone(), name, mime);
                     }
+                    let result = rules::blank_is_an_error(result, cfg!(target_os = "macos"), || prepare::has_speech(&path));
+                    if result == Err(rules::BLANK_REPLY) {
+                        os::log("  ChatGPT answered without text: kept, can be sent again");
+                    }
                     let sent = session.cookie_header.clone();
                     let kept = keep_refreshed_cookies(&gpt, session, generation);
                     let refreshed = (kept.cookie_header != sent).then_some((sent, kept));
@@ -1435,7 +1439,7 @@ impl Voxa {
                     Ok(_) => Entry { status: Status::Failed(store::NO_SPEECH.into()), ..entry },
                     Err(e) if e.needs_sign_in() => Entry { status: Status::Waiting(store::WAITING_SIGN_IN.into()), ..entry },
                     Err(TranscribeError::Offline) => Entry { status: Status::Waiting(store::WAITING_NETWORK.into()), ..entry },
-                    Err(_) => Entry { status: Status::Failed(store::NOT_REACHED.into()), ..entry },
+                    Err(e) => Entry { status: Status::Failed(rules::failed_word(&e, cfg!(target_os = "macos")).into()), ..entry },
                 };
                 self.history.upsert(next);
                 self.history.save();
@@ -2128,7 +2132,7 @@ impl Voxa {
 
         let mut row: Vec<AnyElement> = vec![mark.into_any_element(), glyph(&state, self.frame)];
         // The desktop knows more than the core about an admin window or a mic held by another app.
-        let text = rules::strip_override(&state, self.paste_refused, self.paste_access, self.mic_note).or_else(|| rules::copied_text(&state, self.copied.as_ref(), self.pastes())).filter(|_| self.strip_preview.is_none()).or_else(|| strip_text(flow));
+        let text = rules::strip_override(&state, self.paste_refused, self.paste_access, self.mic_note).or_else(|| rules::blank_reply_text(&self.flow, cfg!(target_os = "macos"))).or_else(|| rules::copied_text(&state, self.copied.as_ref(), self.pastes())).filter(|_| self.strip_preview.is_none()).or_else(|| strip_text(flow));
 
         match &state {
             State::Recording { job, paused, .. } => {

@@ -41,6 +41,8 @@ pub struct Entry {
 pub const NO_SPEECH: &str = "No speech in the recording";
 /// History's word for a take whose upload failed (the sign-in is fine).
 pub const NOT_REACHED: &str = "Couldn't reach ChatGPT";
+/// macOS: ChatGPT answered without any text, for a recording with speech in it. Can be sent again.
+pub const NO_REPLY: &str = "Response error. Try again";
 /// A take that was being recorded or written out when Voxa last stopped (written at the start
 /// of a take, so a forced end, crash or power cut never loses it).
 pub const RECORDING: &str = "Recording";
