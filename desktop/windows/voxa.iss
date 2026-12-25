@@ -14,7 +14,7 @@
 ; The version comes from Cargo.toml (CI passes /DAppVersion). This default must equal the
 ; workspace version; the lint release-version-sync checks it.
 #ifndef AppVersion
-#define AppVersion "1.0.3"
+#define AppVersion "1.0.2"
 #endif
 #define Bin "..\..\target\release"
 
