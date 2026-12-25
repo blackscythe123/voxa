@@ -6,6 +6,63 @@ use voxa_core::{Effect, Flow, JobId, JobState, Mic, Problem, State, TranscribeEr
 use crate::audio::{MicError, Trouble};
 use crate::store::{Status, NOT_REACHED, NO_SPEECH, RECORDING, WAITING_NETWORK, WAITING_SIGN_IN, WRITING};
 
+/// The room's own loudness, learned from the mic, so the ink line moves for a voice and not for the
+/// room. A Mac's built-in mic hears a quiet room at about -37 dB, where the meter's fixed scale
+/// (made on a Windows PC) already draws speech: the line went up and down in silence.
+/// Fed one meter level (0..1) per 40 ms tick.
+pub struct Room {
+    floor: f32,
+    heard: std::collections::VecDeque<f32>,
+    ticks: u32,
+}
+
+impl Default for Room {
+    fn default() -> Self {
+        Self { floor: 0.5, heard: Default::default(), ticks: 0 }
+    }
+}
+
+impl Room {
+    /// The mic's first 0.3 s, while it fades in, says nothing about the room.
+    const WARM_UP: u32 = 8;
+    /// 6 s: long enough to hold a gap between words.
+    const WINDOW: usize = 150;
+    /// 1 s of sound before the floor moves.
+    const ENOUGH: usize = 25;
+    /// Loud speech without a gap is never taken for the room.
+    const HIGHEST: f32 = 0.75;
+    /// About 3 dB: how much a quiet room wavers.
+    const MARGIN: f32 = 0.12;
+
+    /// A new take: the room is remembered, the sound of the last take isn't.
+    pub fn new_take(&mut self) {
+        self.heard.clear();
+        self.ticks = 0;
+    }
+
+    /// The meter level with the room taken out. `learns` false (Windows): the level as it is.
+    pub fn voice(&mut self, level: f32, learns: bool) -> f32 {
+        if !learns {
+            return level;
+        }
+        self.ticks += 1;
+        if self.ticks > Self::WARM_UP {
+            self.heard.push_back(level);
+            if self.heard.len() > Self::WINDOW {
+                self.heard.pop_front();
+            }
+        }
+        if self.heard.len() >= Self::ENOUGH {
+            let mut sorted: Vec<f32> = self.heard.iter().copied().collect();
+            sorted.sort_by(f32::total_cmp);
+            let quiet = sorted[sorted.len() / 10].min(Self::HIGHEST);
+            self.floor += (quiet - self.floor) * 0.1;
+        }
+        let from = self.floor + Self::MARGIN;
+        ((level - from) / (1.0 - from)).clamp(0.0, 1.0)
+    }
+}
+
 /// What to do with a take the core asks to upload.
 #[derive(Debug, PartialEq)]
 pub enum Plan {
@@ -578,5 +635,34 @@ mod tests {
     fn send_now_before_the_first_check_never_opens_sign_in() {
         assert_eq!(without_session(Session::Unknown), NoSession::WaitForCheck);
         assert_eq!(without_session(Session::Expired), NoSession::SignIn);
+    }
+
+    /// The Mac's room (-38 to -35 dB on the built-in mic) drew a line two thirds as tall as speech.
+    #[test]
+    fn a_mac_room_draws_a_flat_line_and_a_voice_does_not() {
+        let meter = |db: f32| ((db + 52.0) / 28.0).clamp(0.0, 1.0);
+        let hum = |i: usize| meter([-37.0, -36.0, -38.0, -35.5][i % 4]);
+        // Below this the ink line is flat (GATE in main.rs).
+        let gate = 0.14;
+        let mut room = Room::default();
+        // From the very first tick, and still after 20 s of silence.
+        assert!((0..500).all(|i| room.voice(hum(i), true) < gate));
+        // Normal speech (-29 dB) with gaps, for a minute: the words stay well above flat.
+        for i in 0..1500 {
+            let talking = i % 10 < 7;
+            let v = room.voice(if talking { meter(-29.0) } else { hum(i) }, true);
+            assert_eq!(v > gate, talking, "tick {i}: {v}");
+        }
+        // The next take starts knowing the room; a quieter mic is learned within a few seconds.
+        room.new_take();
+        assert!(room.voice(hum(0), true) < gate);
+        for _ in 0..250 {
+            room.voice(meter(-50.0), true);
+        }
+        assert!(room.voice(meter(-38.0), true) > gate, "soft speech on a quiet mic shows");
+        // Steady loud speech without a gap never flattens.
+        assert!((0..1500).all(|_| room.voice(1.0, true) > gate));
+        // Windows: untouched.
+        assert_eq!(room.voice(0.5, false), 0.5);
     }
 }
