@@ -30,6 +30,8 @@ mod tab;
 #[cfg_attr(windows, path = "win.rs")]
 #[cfg_attr(target_os = "macos", path = "mac.rs")]
 mod os;
+#[cfg(target_os = "macos")]
+mod mac_typing;
 mod pen;
 
 use std::collections::{HashMap, VecDeque};
@@ -285,6 +287,11 @@ pub(crate) struct Voxa {
     paste_access: Option<rules::PasteAccess>,
     /// macOS: the last dictation that was copied for the user to paste.
     copied: Option<rules::Copied>,
+    /// macOS: the last dictation "Type for me" typed.
+    typed: Option<JobId>,
+    /// "Type for me" is on but the input method isn't running: not turned on in Keyboard settings
+    /// yet, just updated, or stopped.
+    typing_waits: bool,
     /// Why the mic wouldn't open, when the core's words aren't enough.
     mic_note: Option<rules::MicNote>,
     rebuild: rules::Rebuild,
@@ -355,6 +362,11 @@ impl Voxa {
                 os::log(&format!("recovered {n} takes cut off when Voxa last stopped"));
                 history.save();
             }
+        }
+        // Kept at this Voxa's version. Never asks here: the user may have turned it off in macOS.
+        let type_for_me = settings.type_for_me;
+        if type_for_me {
+            os::typing_on(false);
         }
         // Allowed before "Paste for me" existed: written down as on, so an update that makes macOS
         // take the permission away says so instead of quietly turning into copy only.
@@ -473,6 +485,10 @@ impl Voxa {
                     // About once a second: the update check and the install gate (update.rs).
                     if v.command_tick % 25 == 0 {
                         v.paste_access_tick(cx);
+                        if v.typing_waits && os::select_typing() {
+                            os::log("input method: on");
+                            v.typing_waits = false;
+                        }
                         v.update_tick(cx);
                     }
                     // About every 10 s: the birthday wish at midnight.
@@ -647,6 +663,8 @@ impl Voxa {
             paste_refused: None,
             paste_access: None,
             copied: None,
+            typed: None,
+            typing_waits: type_for_me,
             mic_note,
             rebuild: rules::Rebuild::default(),
             command_tick: 0,
@@ -1049,7 +1067,7 @@ impl Voxa {
                 })
                 .detach();
             }
-            Effect::Paste { job, text, .. } if !self.pastes() => {
+            Effect::Paste { job, text, .. } if !self.delivers() => {
                 let result = self.copy_only(job, &text);
                 self.handle(Event::Delivered { job, result }, cx);
             }
@@ -1250,7 +1268,23 @@ impl Voxa {
         rules::pastes_for_user(cfg!(target_os = "macos"), self.settings.paste_for_me, os::accessibility_trusted)
     }
 
-    /// macOS, "Paste for me" off: the words go on the clipboard and that is the whole delivery.
+    /// Set "Type for me" up, or take it away. `ask`: the user has just chosen, so macOS may ask.
+    fn set_typing(&mut self, ask: bool) {
+        if self.settings.type_for_me {
+            os::typing_on(ask);
+            self.typing_waits = true;
+        } else {
+            self.typing_waits = false;
+            os::typing_off();
+        }
+    }
+
+    /// Whether Voxa puts the words where the cursor is (by typing or pasting) or only copies them.
+    fn delivers(&self) -> bool {
+        self.settings.type_for_me || self.pastes()
+    }
+
+    /// macOS, nothing turned on: the words go on the clipboard and that is the whole delivery.
     fn copy_only(&mut self, job: JobId, text: &str) -> Delivery {
         self.paste_access = None;
         if !os::copy_text(text) {
@@ -1258,11 +1292,35 @@ impl Voxa {
             return Delivery::Failed;
         }
         os::log("copied for the user to paste");
-        self.copied = Some(rules::Copied { job, not_allowed_in: None });
+        self.copied = Some(rules::Copied { job, not_allowed_in: None, reopen: None });
         Delivery::Pasted
     }
 
     fn paste(&mut self, job: JobId, text: &str) -> Delivery {
+        // macOS: typed if that is on and works here, else pasted if that is on, else copied.
+        self.typed = None;
+        if self.settings.type_for_me {
+            let reopen = match os::type_text(text) {
+                Ok(()) => {
+                    os::log(&format!("typed into {}", os::describe(os::foreground())));
+                    (self.copied, self.paste_access, self.typed) = (None, None, Some(job));
+                    return Delivery::Pasted;
+                }
+                Err(why) => {
+                    os::log(&format!("not typed into {}: {why:?}", os::describe(os::foreground())));
+                    // Stopped (a crash): started again within a second, for the next dictation.
+                    self.typing_waits |= why == rules::NotTyped::Off;
+                    (why == rules::NotTyped::AppNotConnected).then(|| os::app_name(os::foreground()))
+                }
+            };
+            if !self.pastes() {
+                let done = self.copy_only(job, text);
+                if let Some(c) = self.copied.as_mut() {
+                    c.reopen = reopen;
+                }
+                return done;
+            }
+        }
         if !self.pastes() {
             return self.copy_only(job, text);
         }
@@ -1276,7 +1334,7 @@ impl Voxa {
             // The user chose which apps Voxa may paste into, and this isn't one: no nagging.
             rules::PasteResult::NoAccess if os::accessibility_trusted() => {
                 self.paste_access = None;
-                self.copied = Some(rules::Copied { job, not_allowed_in: Some(os::app_name(os::foreground())) });
+                self.copied = Some(rules::Copied { job, not_allowed_in: Some(os::app_name(os::foreground())), reopen: None });
                 Delivery::Pasted
             }
             rules::PasteResult::NoAccess => {
@@ -1503,10 +1561,14 @@ impl Voxa {
             }
             PauseHotkey(p) => self.pause_hotkey(p),
             ReloadSettings => {
+                let typed_before = self.settings.type_for_me;
                 match Settings::try_load(&data_dir()) {
                     Ok(s) => {
                         self.settings = s.unwrap_or_default();
                         self.settings_ok = true;
+                        if self.settings.type_for_me != typed_before {
+                            self.set_typing(true);
+                        }
                     }
                     Err(e) => {
                         os::log(&format!("FAIL reading settings ({e}): keeping the current ones"));
@@ -2118,7 +2180,7 @@ impl Voxa {
 
         let mut row: Vec<AnyElement> = vec![mark.into_any_element(), glyph(&state, self.frame)];
         // The desktop knows more than the core about an admin window or a mic held by another app.
-        let text = rules::strip_override(&state, self.paste_refused, self.paste_access, self.mic_note).or_else(|| rules::blank_reply_text(&self.flow, cfg!(target_os = "macos"))).or_else(|| rules::copied_text(&state, self.copied.as_ref(), self.pastes())).filter(|_| self.strip_preview.is_none()).or_else(|| strip_text(flow));
+        let text = rules::strip_override(&state, self.paste_refused, self.paste_access, self.mic_note).or_else(|| rules::blank_reply_text(&self.flow, cfg!(target_os = "macos"))).or_else(|| rules::typed_text(&self.flow, self.typed)).or_else(|| rules::copied_text(&state, self.copied.as_ref(), self.delivers())).filter(|_| self.strip_preview.is_none()).or_else(|| strip_text(flow));
 
         match &state {
             State::Recording { job, paused, .. } => {

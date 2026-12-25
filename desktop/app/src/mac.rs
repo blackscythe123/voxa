@@ -558,6 +558,13 @@ pub fn open_accessibility_settings() {
     open(std::ffi::OsStr::new("x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility"));
 }
 
+pub use crate::mac_typing::{open_keyboard_settings, select_typing, typing_off, typing_on, typing_state};
+
+/// "Type for me": put the text at the cursor of the app in front.
+pub fn type_text(text: &str) -> Result<(), crate::rules::NotTyped> {
+    crate::mac_typing::type_into(&bundle_id(foreground()), text)
+}
+
 /// Whether System Settings is in front (the user has just allowed Voxa there).
 pub fn settings_in_front() -> bool {
     bundle_id(foreground()) == "com.apple.systempreferences"

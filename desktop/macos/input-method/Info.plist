@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <!-- HOST_ID is the bundle id of the Voxa this belongs to: only that app may use it. -->
+  <key>CFBundleIdentifier</key><string>HOST_ID.inputmethod.Voxa</string>
+  <key>CFBundleName</key><string>HOST_NAME</string>
+  <key>CFBundleDisplayName</key><string>HOST_NAME</string>
+  <key>CFBundleExecutable</key><string>VoxaInput</string>
+  <key>CFBundleIconFile</key><string>Voxa</string>
+  <key>CFBundlePackageType</key><string>APPL</string>
+  <key>CFBundleShortVersionString</key><string>VERSION</string>
+  <key>CFBundleVersion</key><string>VERSION</string>
+  <key>LSMinimumSystemVersion</key><string>11.0</string>
+  <key>LSUIElement</key><true/>
+  <key>NSPrincipalClass</key><string>NSApplication</string>
+  <!-- macOS refuses any other form than the bundle id and _Connection. -->
+  <key>InputMethodConnectionName</key><string>HOST_ID.inputmethod.Voxa_Connection</string>
+  <key>InputMethodServerControllerClass</key><string>VoxaInputController</string>
+  <!-- A palette runs next to the user's keyboard, which stays as it is. -->
+  <key>InputMethodType</key><string>palette</string>
+  <key>TISInputSourceID</key><string>HOST_ID.inputmethod.Voxa</string>
+  <key>tsInputMethodCharacterRepertoireKey</key><array><string>Latn</string></array>
+  <key>tsInputMethodIconFileKey</key><string>Voxa.icns</string>
+</dict>
+</plist>

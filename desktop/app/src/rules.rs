@@ -239,6 +239,60 @@ pub struct PasteAccess {
 pub struct Copied {
     pub job: JobId,
     pub not_allowed_in: Option<String>,
+    /// "Type for me" is on, but this app was open before it was.
+    pub reopen: Option<String>,
+}
+
+/// macOS, "Type for me": how far Voxa's input method is set up.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Typing {
+    /// This Voxa has no input method (Windows, a build without it).
+    Unavailable,
+    /// Not turned on in macOS.
+    Off,
+    /// Turned on in Keyboard settings, not running yet.
+    Ready,
+    On,
+}
+
+/// Why a dictation wasn't typed: it is pasted or copied instead.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum NotTyped {
+    /// The input method isn't running.
+    Off,
+    /// No text field has the cursor, or it is in another app.
+    NoField,
+    /// The app in front was open before the input method and hasn't noticed it.
+    AppNotConnected,
+    Failed,
+}
+
+impl NotTyped {
+    /// The input method's one-word answer.
+    pub fn from_reply(reply: &str) -> Result<(), Self> {
+        match reply {
+            "typed" => Ok(()),
+            "nofield" | "elsewhere" => Err(Self::NoField),
+            "new" => Err(Self::AppNotConnected),
+            _ => Err(Self::Failed),
+        }
+    }
+}
+
+/// Settings, under "Type for me".
+pub fn typing_setting_text(on: bool, state: Typing) -> &'static str {
+    match (on, state) {
+        (false, _) => "Voxa types your words where your cursor is. The first time, macOS may ask you to add Voxa as a keyboard. It needs no other permission and doesn't see what you type.",
+        (true, Typing::On) => "Voxa types your words where your cursor is. If an app that was already open doesn't get them, quit it and open it again once.",
+        (true, _) => "One step left: turn on Voxa in Keyboard settings, under input sources. Until then your words are copied.",
+    }
+}
+
+/// The strip after a dictation Voxa typed.
+pub fn typed_text(flow: &Flow, typed: Option<JobId>) -> Option<StripText> {
+    let State::Delivered { job } = flow.state() else { return None };
+    let app = &flow.job(*job).filter(|_| typed == Some(*job))?.target.app;
+    Some(StripText { title: format!("Typed in {app}"), detail: None, action: None, dismissable: false })
 }
 
 /// macOS: whether Voxa pastes by itself. Off until the user turns it on; someone who gave the
@@ -248,9 +302,10 @@ pub fn pastes_for_user(mac: bool, chosen: Option<bool>, allowed: impl FnOnce() -
 }
 
 /// Settings, under "Paste for me": what it does, and what macOS will say about it.
-pub fn paste_setting_text(on: bool, allowed: bool, page: &str) -> String {
+pub fn paste_setting_text(on: bool, allowed: bool, page: &str, types: bool) -> String {
     let chosen_apps = if page == "Accessibility" { "" } else { " You can allow only the apps you dictate into." };
     match (on, allowed) {
+        (false, _) if types => "Off: where Voxa can't type, your words are copied and you press Cmd+V.".into(),
         (false, _) => "Off: your words are copied and you press Cmd+V. Voxa needs no permission for that.".into(),
         (true, true) => format!("Voxa presses Cmd+V for you in the apps you allow in {page}. Elsewhere your words are copied."),
         (true, false) => format!("macOS has to allow it, in {page}: add Voxa with the plus button. macOS warns that an app allowed there could control your Mac. Voxa uses it only to press Cmd+V.{chosen_apps}"),
@@ -262,7 +317,10 @@ pub fn copied_text(state: &State, copied: Option<&Copied>, pastes: bool) -> Opti
     match state {
         State::Delivered { job } => copied.filter(|c| c.job == *job).map(|c| StripText {
             title: "Copied, press Cmd+V".into(),
-            detail: c.not_allowed_in.as_ref().map(|app| format!("Voxa isn't allowed to paste in {app}")),
+            detail: match (&c.reopen, &c.not_allowed_in) {
+                (Some(app), _) => Some(format!("To let Voxa type in {app}, quit it and open it again")),
+                (None, app) => app.as_ref().map(|app| format!("Voxa isn't allowed to paste in {app}")),
+            },
             action: None,
             dismissable: false,
         }),
@@ -587,14 +645,14 @@ mod tests {
         assert!(pastes_for_user(true, Some(true), || false), "on, not allowed yet: the strip says so");
         assert!(pastes_for_user(false, Some(false), || false), "Windows always pastes");
         let state = State::Delivered { job: JobId(1) };
-        let words = |not_allowed_in| copied_text(&state, Some(&Copied { job: JobId(1), not_allowed_in }), false).unwrap();
+        let words = |not_allowed_in| copied_text(&state, Some(&Copied { job: JobId(1), not_allowed_in, reopen: None }), false).unwrap();
         assert_eq!((words(None).title.as_str(), words(None).detail), ("Copied, press Cmd+V", None));
         assert_eq!(words(Some("Notes".into())).detail.as_deref(), Some("Voxa isn't allowed to paste in Notes"));
         assert!(copied_text(&state, None, true).is_none(), "pasted: the usual words");
         assert!(copied_text(&State::NeedsYou(Problem::SignInToSend { job: JobId(1) }), None, true).is_none());
-        assert!(paste_setting_text(false, false, "Accessibility").contains("no permission"));
-        assert!(paste_setting_text(true, false, "System & App Protection Override").contains("only the apps you dictate into"));
-        assert!(!paste_setting_text(true, false, "Accessibility").contains("only the apps"), "before 27.3 it is all or nothing");
+        assert!(paste_setting_text(false, false, "Accessibility", false).contains("no permission"));
+        assert!(paste_setting_text(true, false, "System & App Protection Override", false).contains("only the apps you dictate into"));
+        assert!(!paste_setting_text(true, false, "Accessibility", false).contains("only the apps"), "before 27.3 it is all or nothing");
         // Nothing asks macOS for the permission at start; only the setting and the strip's button do.
         let main = include_str!("main.rs");
         assert!(!main.contains(concat!("can_", "paste()")));
@@ -719,5 +777,35 @@ mod tests {
         }
         assert_eq!((failed_word(&BLANK_REPLY, true), failed_word(&BLANK_REPLY, false)), (NO_REPLY, NOT_REACHED));
         assert_eq!(failed_word(&TranscribeError::Timeout, true), NOT_REACHED);
+    }
+
+    /// "Type for me" says plainly when an app has to be reopened, and what is left to set up.
+    #[test]
+    fn typing_falls_back_with_the_right_words() {
+        assert_eq!(NotTyped::from_reply("typed"), Ok(()));
+        assert_eq!(NotTyped::from_reply("new"), Err(NotTyped::AppNotConnected));
+        assert_eq!(NotTyped::from_reply("elsewhere"), Err(NotTyped::NoField));
+        // No answer, a refusal or an unknown word is never "typed".
+        assert!(["", "refused", "bad", "typedd"].iter().all(|r| NotTyped::from_reply(r) == Err(NotTyped::Failed)));
+
+        let state = State::Delivered { job: JobId(1) };
+        let copied = |reopen: Option<&str>| copied_text(&state, Some(&Copied { job: JobId(1), not_allowed_in: None, reopen: reopen.map(Into::into) }), true).unwrap();
+        assert_eq!(copied(Some("VS Code")).detail.unwrap(), "To let Voxa type in VS Code, quit it and open it again");
+        assert_eq!((copied(None).title.as_str(), copied(None).detail), ("Copied, press Cmd+V", None));
+
+        assert!(typing_setting_text(false, Typing::Off).contains("doesn't see what you type"));
+        assert!(paste_setting_text(false, false, "Accessibility", true).contains("where Voxa can't type"));
+        assert!(typing_setting_text(true, Typing::Off).contains("One step left"));
+        assert!(!typing_setting_text(true, Typing::On).contains("One step left"));
+
+        let mut f = Flow::new(voxa_core::Readiness { session: Session::Valid, network: voxa_core::Network::Up, mic: Mic::Granted });
+        f.handle(voxa_core::Event::Hotkey { target: voxa_core::Target { app: "Notes".into(), window: 1 } });
+        let State::Recording { job, .. } = *f.state() else { panic!("not recording") };
+        f.handle(voxa_core::Event::Stop);
+        f.handle(voxa_core::Event::Transcribed { job, result: Ok("hi".into()) });
+        assert!(typed_text(&f, Some(job)).is_none(), "not yet");
+        f.handle(voxa_core::Event::Delivered { job, result: voxa_core::flow::Delivery::Pasted });
+        assert_eq!(typed_text(&f, Some(job)).unwrap().title, "Typed in Notes");
+        assert!(typed_text(&f, None).is_none() && typed_text(&f, Some(JobId(99))).is_none());
     }
 }

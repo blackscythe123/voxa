@@ -964,6 +964,19 @@ pub fn accessibility_trusted() -> bool {
     true
 }
 pub fn ask_to_paste() {}
+/// Only macOS has "Type for me" (an input method); Windows pastes.
+pub fn typing_state() -> crate::rules::Typing {
+    crate::rules::Typing::Unavailable
+}
+pub fn typing_on(_ask: bool) {}
+pub fn typing_off() {}
+pub fn select_typing() -> bool {
+    true
+}
+pub fn open_keyboard_settings() {}
+pub fn type_text(_text: &str) -> Result<(), crate::rules::NotTyped> {
+    crate::rules::NotTyped::from_reply("")
+}
 /// Only macOS has a "copy only" mode.
 pub fn copy_text(_text: &str) -> bool {
     false

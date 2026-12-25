@@ -296,6 +296,9 @@ pub struct Settings {
     /// copied. None: never chosen (off, unless macOS already allows it). Windows always pastes.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub paste_for_me: Option<bool>,
+    /// macOS, "Type for me": Voxa's input method types the words, with no permission to give.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub type_for_me: bool,
     /// Days to keep recordings (the text stays); 0 keeps them as long as the dictation.
     pub keep_audio_days: u32,
     /// Light, dark, or whatever the system uses (the default).
@@ -358,7 +361,7 @@ impl<'de> Deserialize<'de> for Appearance {
 
 impl Default for Settings {
     fn default() -> Self {
-        Self { remove_fillers: false, keep_days: 30, hotkey: "Ctrl+Alt+Space".into(), onboarded: false, imported_old_voxa: false, hold_to_talk: false, mic_device: None, keep_on_clipboard: true, paste_for_me: None, keep_audio_days: 0, appearance: Appearance::System, birthday_month: 0, birthday_day: 0, birthday_wish: true, auto_update: true }
+        Self { remove_fillers: false, keep_days: 30, hotkey: "Ctrl+Alt+Space".into(), onboarded: false, imported_old_voxa: false, hold_to_talk: false, mic_device: None, keep_on_clipboard: true, paste_for_me: None, type_for_me: false, keep_audio_days: 0, appearance: Appearance::System, birthday_month: 0, birthday_day: 0, birthday_wish: true, auto_update: true }
     }
 }
 

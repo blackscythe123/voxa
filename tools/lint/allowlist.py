@@ -14,8 +14,15 @@ ALLOW = [
           "text40 tints only decorative chevrons, the empty-History glyph and disabled icons: WCAG 1.4.11 exempts "
           "decoration and inactive components. Use text72 or muted for any icon that carries meaning."),
 
+    # ── 2. copy ─────────────────────────────────────────────────────────────────────────────────
+    Allow("copy-case", "desktop/app/src/mac_typing.rs", "Library/Input Methods",
+          "the folder macOS keeps input methods in, never shown"),
+
     # ── 8. robustness ───────────────────────────────────────────────────────────────────────────
     Allow("robust-atomic-write", "desktop/app/src/common.rs", "write_png: fixed temp",
           "website icon cache, not user data: a raced icon only falls back to the letter badge until the next fetch."),
+    Allow("robust-rename", "desktop/app/src/mac_typing.rs", "",
+          "macOS only, and a whole app folder: replace_file moves single files and retries for Windows. The old folder is "
+          "removed first, and the next start installs it again if this fails."),
 
 ]

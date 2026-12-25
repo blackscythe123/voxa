@@ -27,7 +27,13 @@ Always the newest version: [Windows](https://github.com/blackscythe123/voxa/rele
 - **Mac:** drag Voxa to Applications and open it. macOS blocks it the first time (not notarized
   yet): open **System Settings > Privacy & Security**, scroll down and click **Open Anyway**. Allow
   the microphone. That is all Voxa needs: your words are copied, and you press Cmd+V.
-  - **Optional, "Paste for me"** (in Voxa's Settings): Voxa presses Cmd+V for you. macOS only lets
+  - **Optional, "Type for me"** (in Voxa's Settings): Voxa puts your words where your cursor is. It
+    adds itself as an [input method](desktop/macos/input-method/main.m), the way Mac keyboards for
+    other languages work, next to the keyboard you use. macOS may ask you to add it the first time.
+    It needs no permission to control your Mac, doesn't see what you type and leaves your clipboard
+    alone. Apps that were already open may need to be quit and opened again once. Turn it off before
+    you delete Voxa, and it removes itself.
+  - **Optional, "Paste for me"**: Voxa presses Cmd+V for you. macOS only lets
     an app do that with a permission it describes as control of your Mac: **Privacy & Security >
     System & App Protection Override** from macOS 27.3, **Accessibility** before. The warning is
     real: an app allowed there could read and control other apps. Voxa uses it only to press Cmd+V

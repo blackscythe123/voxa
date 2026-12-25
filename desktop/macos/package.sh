@@ -36,6 +36,9 @@ for s in 16 32 128 256 512; do
 done
 iconutil -c icns "$ICONSET" -o "$APP/Contents/Resources/Voxa.icns"
 
+# "Type for me": the input method, inside the app until the user turns it on.
+bash desktop/macos/input-method/build.sh "$APP" "$VERSION" app.voxa.desktop Voxa arm64 x86_64
+
 sed "s/VERSION/$VERSION/g" desktop/macos/Info.plist > "$APP/Contents/Info.plist"
 
 # Signing. With the stable certificate (desktop.yml imports it and exports VOXA_MAC_SIGN_IDENTITY,
@@ -47,6 +50,8 @@ KEYCHAIN_ARGS=()
 if [ "$IDENTITY" != "-" ] && [ -n "${VOXA_MAC_KEYCHAIN:-}" ]; then KEYCHAIN_ARGS=(--keychain "$VOXA_MAC_KEYCHAIN"); fi
 if [ "$IDENTITY" = "-" ]; then echo "signing ad hoc (no VOXA_MAC_SIGN_IDENTITY)"; else echo "signing with the stable identity: $IDENTITY"; fi
 codesign --force --sign "$IDENTITY" ${KEYCHAIN_ARGS[@]+"${KEYCHAIN_ARGS[@]}"} --options runtime "$APP/Contents/MacOS/libonnxruntime.dylib"
+# Same signer as Voxa: the two check each other before a dictation passes between them.
+codesign --force --sign "$IDENTITY" ${KEYCHAIN_ARGS[@]+"${KEYCHAIN_ARGS[@]}"} --options runtime "$APP/Contents/Helpers/Voxa Input.app"
 codesign --force --sign "$IDENTITY" ${KEYCHAIN_ARGS[@]+"${KEYCHAIN_ARGS[@]}"} --options runtime --entitlements desktop/macos/entitlements.plist "$APP/Contents/MacOS/voxa-signin"
 codesign --force --sign "$IDENTITY" ${KEYCHAIN_ARGS[@]+"${KEYCHAIN_ARGS[@]}"} --options runtime --entitlements desktop/macos/entitlements.plist "$APP"
 codesign --verify --deep --strict "$APP"

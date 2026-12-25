@@ -2137,12 +2137,25 @@ impl Home {
         let mac = cfg!(target_os = "macos");
         let allowed = !mac || crate::os::accessibility_trusted();
         let pastes = crate::rules::pastes_for_user(mac, s.paste_for_me, || allowed);
+        let typing = crate::os::typing_state();
+        if typing != crate::rules::Typing::Unavailable {
+            let on = s.type_for_me;
+            out.push(
+                card()
+                    .mb(px(3.))
+                    .child(icon(I_KEYBOARD, 18.).w(px(20.)))
+                    .child(row_text("Type for me", crate::rules::typing_setting_text(on, typing).into()))
+                    .children((on && typing != crate::rules::Typing::On).then(|| wbtn("typing-access", "Open settings", false).on_click(|_, _, _| crate::os::open_keyboard_settings())))
+                    .child(toggle("type-for-me", on).on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.voxa.update(cx, |v, cx| v.update_settings(|s| s.type_for_me = !on, cx)))))
+                    .into_any_element(),
+            );
+        }
         if mac {
             out.push(
                 card()
                     .mb(px(3.))
                     .child(icon(I_SEND, 18.).w(px(20.)))
-                    .child(row_text("Paste for me", crate::rules::paste_setting_text(pastes, allowed, crate::os::paste_access_page())))
+                    .child(row_text("Paste for me", crate::rules::paste_setting_text(pastes, allowed, crate::os::paste_access_page(), s.type_for_me)))
                     .children((pastes && !allowed).then(|| wbtn("paste-access", "Open settings", false).on_click(|_, _, _| crate::os::ask_to_paste())))
                     .child(toggle("paste-for-me", pastes).on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.voxa.update(cx, |v, cx| v.update_settings(|s| s.paste_for_me = Some(!pastes), cx)))))
                     .into_any_element(),
