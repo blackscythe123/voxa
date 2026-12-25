@@ -29,7 +29,7 @@ core/voxa-ffi/tests/android_source.rs, `fG` core/voxa-ffi/tests/greeting.rs, `fL
 core/voxa-ffi/src/lib.rs, `fN` core/voxa-ffi/src/notices.rs, `fNu` core/voxa-ffi/src/nudge.rs,
 `nR` core/voxa-nudge/tests/regressions.rs, `nRu` core/voxa-nudge/src/rules.rs, `nE`
 core/voxa-nudge/src/engine.rs, `nS` core/voxa-nudge/src/state.rs, `nM` core/voxa-nudge/src/messages.rs,
-`dM` desktop/app/src/main.rs, `dSR` desktop/app/src/strip_rules.rs, `dRu` desktop/app/src/rules.rs,
+`dM` desktop/app/src/main.rs, `dMt` desktop/app/src/mac_typing.rs, `dSR` desktop/app/src/strip_rules.rs, `dRu` desktop/app/src/rules.rs,
 `dSt` desktop/app/src/store.rs, `dU` desktop/app/src/uploads.rs, `dRec` desktop/app/src/recover.rs,
 `dW` desktop/app/src/win.rs, `dN` desktop/app/src/notify.rs, `dA` desktop/app/src/audio.rs, `dH`
 desktop/app/src/home.rs, `dT` desktop/app/src/tab.rs, `dTk` desktop/app/src/talk.rs, `dTh`
@@ -55,7 +55,10 @@ tools/lint.
 | Esc in any app cancelled a recording on a Mac and nothing on the strip said so | 12-24 | 30253b1 | dRu::the_mac_strip_says_that_esc_cancels_only_while_it_does | automated |
 | The paused strip was cut off at both ends on a Mac when the app had a long name | 12-24 | cb8539a | dSR::a_strip_that_came_out_at_the_default_window_size_is_put_back_to_its_own | partly manual (looking at the strip) |
 | The ink line on a Mac went up and down in silence almost as much as with a voice: the mic hears a quiet room at about -37 dB, which the fixed scale draws as speech | 12-25 | 7b8ebe8 | dRu::a_mac_room_draws_a_flat_line_and_a_voice_does_not | partly manual (looking at the strip) |
-| ChatGPT sent back no text for a recording full of speech, and Voxa said "Didn't hear any speech. Check the microphone" with no way to send it again (fixed on a Mac) | 12-25 | fix/mac-mic-animation | dRu::a_blank_reply_to_speech_is_a_response_error_that_can_be_sent_again | automated |
+| ChatGPT sent back no text for a recording full of speech, and Voxa said "Didn't hear any speech. Check the microphone" with no way to send it again (fixed on a Mac) | 12-25 | 53483c2 | dRu::a_blank_reply_to_speech_is_a_response_error_that_can_be_sent_again | automated |
+| "Type for me" on a Mac stopped after its first check: a caller that hung up before the answer ended the input method (SIGPIPE), and after an update or a crash macOS did not start it again. Voxa now opens it | 12-25 | 8e0624f | dMt::the_input_method_logs_no_text_and_reads_no_keys, dMt::macos_is_always_asked_from_a_new_process | partly manual (update Voxa or end VoxaInput, then dictate) |
+| "Type for me" turned off and on again on a Mac never came back on: macOS gives a process one snapshot of its keyboards | 12-25 | 8e0624f | dMt::macos_is_always_asked_from_a_new_process | partly manual (turn it off and on, then dictate) |
+| "Paste for me" on a Mac named a page macOS 27.0 to 27.2 does not have, and said "in the apps you allow" where the permission covers every app | 12-25 | 570515f | dRu::a_mac_copies_until_the_user_asks_voxa_to_paste | automated |
 
 ### Desktop strip, focus and windows
 
