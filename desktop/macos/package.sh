@@ -62,5 +62,9 @@ DMG="target/dist/Voxa-$VERSION-mac.dmg"
 rm -f "$DMG"
 STAGE=target/dmg-stage
 rm -rf "$STAGE"; mkdir -p "$STAGE"; cp -R "$APP" "$STAGE/"; ln -s /Applications "$STAGE/Applications"
-hdiutil create -volname "Voxa" -srcfolder "$STAGE" -ov -format UDZO "$DMG" >/dev/null
+# hdiutil's own guess at the size is sometimes too small ("No space left on device", twice in CI).
+# The spare room is empty, so it compresses to almost nothing. df tells a full disk apart from that.
+SIZE_MB=$(( $(du -sm "$STAGE" | cut -f1) * 5 / 4 + 50 ))
+df -h "$STAGE"
+hdiutil create -volname "Voxa" -srcfolder "$STAGE" -size "${SIZE_MB}m" -ov -format UDZO "$DMG" >/dev/null
 ls -lh "$DMG"
