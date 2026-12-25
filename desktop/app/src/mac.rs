@@ -377,14 +377,6 @@ pub fn show_in_dock() {
 
 // ── clipboard and paste ──────────────────────────────────────────────────
 
-fn pasteboard_text() -> Option<String> {
-    unsafe {
-        let pb: id = msg_send![class!(NSPasteboard), generalPasteboard];
-        let s: id = msg_send![pb, stringForType: ns("public.utf8-plain-text")];
-        if s.is_null() { None } else { Some(rust(s)) }
-    }
-}
-
 fn set_pasteboard_text(text: Option<&str>) -> bool {
     unsafe {
         let pb: id = msg_send![class!(NSPasteboard), generalPasteboard];
@@ -396,78 +388,10 @@ fn set_pasteboard_text(text: Option<&str>) -> bool {
     }
 }
 
-/// How many kinds of data the pasteboard holds, and its change count.
-fn pasteboard_state() -> (usize, i64) {
-    unsafe {
-        let pb: id = msg_send![class!(NSPasteboard), generalPasteboard];
-        let types: id = msg_send![pb, types];
-        let n: usize = if types.is_null() { 0 } else { msg_send![types, count] };
-        let count: i64 = msg_send![pb, changeCount];
-        (n, count)
-    }
-}
-
-/// Tell clipboard managers (nspasteboard.org) not to keep what Voxa put there only to paste.
-fn mark_transient() {
-    unsafe {
-        let pb: id = msg_send![class!(NSPasteboard), generalPasteboard];
-        let _: bool = msg_send![pb, setString: ns("") forType: ns("org.nspasteboard.TransientType")];
-    }
-}
-
-/// Paste `text` into the app in front with Cmd+V. With `keep`, the text stays on the clipboard;
-/// without, the user's previous clipboard text is put back, unless it held more than text (an
-/// image, files: left as the dictation rather than wiped) or something new was copied meanwhile.
-pub fn paste_here(text: &str, keep: bool) -> crate::rules::PasteResult {
-    use core_graphics::event::{CGEvent, CGEventFlags, CGEventTapLocation};
-    use core_graphics::event_source::{CGEventSource, CGEventSourceStateID};
-    // Not allowed: macOS would drop the keys without a word. The text stays on the clipboard,
-    // whatever `keep` says, and nothing is sent.
-    let front = foreground();
-    if !may_paste_into(front) {
-        let copied = set_pasteboard_text(Some(text));
-        log(&format!("paste not allowed by macOS into {}: text left on the clipboard ({copied})", describe(front)));
-        return if copied { crate::rules::PasteResult::NoAccess } else { crate::rules::PasteResult::Failed };
-    }
-    let pool = unsafe { NSAutoreleasePool::new(nil) };
-    let before = pasteboard_text();
-    let (kinds, _) = pasteboard_state();
-    // Text comes as a couple of kinds (plain, UTF-8); more means an image, files or rich text.
-    let restorable = before.is_some() && kinds <= 3 || kinds == 0;
-    if !set_pasteboard_text(Some(text)) {
-        log("FAIL could not write the clipboard");
-        return crate::rules::PasteResult::Failed;
-    }
-    if !keep {
-        mark_transient();
-    }
-    let (_, ours) = pasteboard_state();
-    let sent = (|| {
-        let src = CGEventSource::new(CGEventSourceStateID::HIDSystemState).ok()?;
-        const V: u16 = 9; // kVK_ANSI_V
-        let down = CGEvent::new_keyboard_event(src.clone(), V, true).ok()?;
-        down.set_flags(CGEventFlags::CGEventFlagCommand);
-        let up = CGEvent::new_keyboard_event(src, V, false).ok()?;
-        up.set_flags(CGEventFlags::CGEventFlagCommand);
-        down.post(CGEventTapLocation::HID);
-        up.post(CGEventTapLocation::HID);
-        Some(())
-    })()
-    .is_some();
-    log(&format!("sent Cmd+V ({sent}) to {}", describe(foreground())));
-    if !keep && restorable {
-        std::thread::sleep(Duration::from_millis(250));
-        if pasteboard_state().1 == ours {
-            let restored = set_pasteboard_text(before.as_deref());
-            log(&format!("clipboard restored={restored}"));
-        } else {
-            log("clipboard changed meanwhile: left as it is");
-        }
-    }
-    unsafe {
-        let _: () = msg_send![pool, drain];
-    }
-    if sent { crate::rules::PasteResult::Pasted } else { crate::rules::PasteResult::Failed }
+/// Voxa never presses keys for the user on a Mac: macOS wants a permission to control every app for
+/// that. The words are typed by the input method (mac_typing.rs) or copied.
+pub fn paste_here(_text: &str, _keep: bool) -> crate::rules::PasteResult {
+    crate::rules::PasteResult::Failed
 }
 
 /// macOS has no command signal yet: the commands folder is read on the slower fallback tick.
@@ -477,90 +401,11 @@ pub fn commands_signalled() -> bool {
     false
 }
 
-// ── the permission to paste ──────────────────────────────────────────────
-//
-// macOS drops Cmd+V from an app the user hasn't allowed to control others, without an error. Up to
-// 27.2 that is one switch (Accessibility, or Device Control and Data Access from 27.0). 27.3 split it: "Accessibility" lists only assistive
-// apps, everything else is under "System & App Protection Override" and can be allowed for all
-// apps or for chosen ones (https://developer.apple.com/news?id=oqng0zjk).
-
-#[link(name = "ApplicationServices", kind = "framework")]
-unsafe extern "C" {
-    fn AXIsProcessTrusted() -> bool;
-    fn AXIsProcessTrustedWithOptions(options: core_foundation::dictionary::CFDictionaryRef) -> bool;
-}
-
-/// A string constant that only newer versions of macOS have: looked up while running, so Voxa
-/// still starts on older ones.
-fn newer_constant(name: &CStr) -> Option<core_foundation::string::CFString> {
-    use core_foundation::base::TCFType;
-    use core_foundation::string::{CFString, CFStringRef};
-    unsafe extern "C" {
-        fn dlsym(handle: *mut c_void, symbol: *const std::os::raw::c_char) -> *mut c_void;
-    }
-    const RTLD_DEFAULT: *mut c_void = -2isize as *mut c_void;
-    unsafe {
-        let at = dlsym(RTLD_DEFAULT, name.as_ptr()) as *const CFStringRef;
-        if at.is_null() || (*at).is_null() { None } else { Some(CFString::wrap_under_get_rule(*at)) }
-    }
-}
-
-/// Whether macOS allows Voxa to control the app `bundle` (None: every app), and with `ask`, let
-/// macOS ask the user if it doesn't. Never cached: the user can change it at any time.
-fn may_control(bundle: Option<&str>, ask: bool) -> bool {
-    use core_foundation::base::TCFType;
-    use core_foundation::boolean::CFBoolean;
-    use core_foundation::dictionary::CFDictionary;
-    use core_foundation::string::CFString;
-    let mut options = vec![(CFString::new("AXTrustedCheckOptionPrompt").as_CFType(), CFBoolean::from(ask).as_CFType())];
-    // Before 27.3 the switch covers every app and there is no target to name.
-    if let (Some(key), Some(all)) = (newer_constant(c"kAXTrustedCheckOptionTargetBundleIdentifier"), newer_constant(c"kAXTrustedCheckTargetAllApplications")) {
-        options.push((key.as_CFType(), bundle.map(CFString::new).unwrap_or(all).as_CFType()));
-    }
-    let options = CFDictionary::from_CFType_pairs(&options);
-    unsafe { AXIsProcessTrustedWithOptions(options.as_concrete_TypeRef()) }
-}
-
-/// Whether Voxa may paste into the app `h`. An app without a bundle id can't be allowed on its
-/// own, only with "all apps".
-pub fn may_paste_into(h: HWND) -> bool {
-    let bundle = bundle_id(h);
-    may_control(Some(bundle.as_str()).filter(|b| !b.is_empty()), false)
-}
+// ── a finished dictation ─────────────────────────────────────────────────
 
 /// Put the text on the clipboard for the user to paste.
 pub fn copy_text(text: &str) -> bool {
     set_pasteboard_text(Some(text))
-}
-
-/// The user turned "Paste for me" on, or asked for the setting: never at start, never on its own.
-/// Before 27.3 macOS adds Voxa to its list when asked; from 27.3 the user adds it with "+" and can
-/// choose the apps, so Voxa doesn't ask for every app at once.
-pub fn ask_to_paste() {
-    if newer_constant(c"kAXTrustedCheckOptionTargetBundleIdentifier").is_none() {
-        may_control(None, true);
-    }
-    open_accessibility_settings();
-}
-
-/// Whether Voxa has the permission (from macOS 27.3: for at least one app), without asking for it.
-pub fn accessibility_trusted() -> bool {
-    unsafe { AXIsProcessTrusted() }
-}
-
-/// What this macOS calls the page in Privacy and Security where Voxa is allowed to paste.
-pub fn paste_access_page() -> &'static str {
-    static PAGE: std::sync::OnceLock<&str> = std::sync::OnceLock::new();
-    PAGE.get_or_init(|| {
-        let version = std::process::Command::new("/usr/bin/sw_vers").arg("-productVersion").output();
-        let major = version.ok().and_then(|o| String::from_utf8_lossy(&o.stdout).split('.').next()?.trim().parse().ok());
-        crate::rules::access_page(newer_constant(c"kAXTrustedCheckOptionTargetBundleIdentifier").is_some(), major)
-    })
-}
-
-/// That page. macOS 27.3 kept its address and gave the new "Accessibility" page another one.
-pub fn open_accessibility_settings() {
-    open(std::ffi::OsStr::new("x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility"));
 }
 
 pub use crate::mac_typing::{can_type, open_keyboard_settings, typing_off, typing_on, typing_runs, typing_state};
@@ -568,11 +413,6 @@ pub use crate::mac_typing::{can_type, open_keyboard_settings, typing_off, typing
 /// "Type for me": put the text at the cursor of the app in front.
 pub fn type_text(text: &str) -> Result<(), crate::rules::NotTyped> {
     crate::mac_typing::type_into(&bundle_id(foreground()), text)
-}
-
-/// Whether System Settings is in front (the user has just allowed Voxa there).
-pub fn settings_in_front() -> bool {
-    bundle_id(foreground()) == "com.apple.systempreferences"
 }
 
 // ── which site, which agent ──────────────────────────────────────────────
@@ -773,17 +613,6 @@ pub fn process_running(_exe: &str) -> bool {
 
 pub fn spawn_detached(_program: &std::path::Path, _args: &[String]) -> std::io::Result<()> {
     Err(std::io::Error::new(std::io::ErrorKind::Unsupported, "macOS updates are installed by the user"))
-}
-
-/// The running app's designated requirement ("designated => ..."), read with codesign. None
-/// when not running from a signed bundle.
-pub fn designated_requirement() -> Option<String> {
-    let exe = std::env::current_exe().ok()?;
-    // .../Voxa.app/Contents/MacOS/Voxa -> .../Voxa.app
-    let app = exe.parent()?.parent()?.parent()?.to_path_buf();
-    let out = std::process::Command::new("/usr/bin/codesign").arg("-d").arg("-r-").arg(&app).output().ok()?;
-    let text = format!("{}{}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr));
-    text.lines().find(|l| l.starts_with("designated =>")).map(|l| l.trim().to_string())
 }
 
 pub fn open_mic_privacy() {

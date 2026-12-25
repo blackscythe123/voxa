@@ -28,20 +28,13 @@ Always the newest version: [Windows](https://github.com/blackscythe123/voxa/rele
   yet): open **System Settings > Privacy & Security**, scroll down and click **Open Anyway**. Allow
   the microphone. That is all Voxa needs: your words are copied, and you press Cmd+V.
 
-  In Voxa's Settings, **When you finish** can do more than copy:
-  - **"Type for me"**: when you finish, Voxa puts your words where your cursor is. It
-    adds itself as an [input method](desktop/macos/input-method/main.m), the way Mac keyboards for
-    other languages work, next to the keyboard you use. macOS may ask you to add it the first time.
-    It needs no permission to control your Mac, doesn't see what you type and leaves your clipboard
-    alone. Apps that were already open may need to be quit and opened again once. Choose another
-    option before you delete Voxa, and it removes itself.
-  - **"Paste for me"**: Voxa presses Cmd+V for you. macOS only lets
-    an app do that with a permission it describes as control of your Mac: **Privacy & Security >
-    System & App Protection Override** from macOS 27.3, **Device Control and Data Access** in 27.0 to
-    27.2, **Accessibility** before. The warning is
-    real: an app allowed there could read and control other apps. Voxa uses it only to press Cmd+V
-    ([paste_here](desktop/app/src/mac.rs)). From 27.3 you can allow only the apps you dictate into.
-    After an update macOS may ask once more; Voxa tells you when.
+  **Optional, "Type for me"** (in Voxa's Settings): when you finish, Voxa puts your words where your
+  cursor is, so there is no Cmd+V to press. It adds itself as an
+  [input method](desktop/macos/input-method/main.m), the way Mac keyboards for other languages work,
+  next to the keyboard you use. macOS may ask you to add it the first time. It needs no permission
+  to control your Mac, doesn't see what you type and leaves your clipboard alone. Apps that were
+  already open may need to be quit and opened again once. Turn it off before you delete Voxa, and it
+  removes itself.
 - **Android:** not sure which file? Take the universal one, it works on any phone. Open the APK
   on the phone; Android asks you to allow "Install unknown apps" for the app you opened it from
   (Files, Chrome, Drive or WhatsApp), and Play Protect may ask to scan it, which is fine. Send it as

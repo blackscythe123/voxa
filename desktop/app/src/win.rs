@@ -959,11 +959,6 @@ pub fn watch_reopen(_app: &gpui::Application) {}
 /// GPUI ends the process with its last window on Windows.
 pub fn quit_with_window(_cx: &gpui::App) {}
 
-/// Windows can always paste with SendInput; nothing to ask for.
-pub fn accessibility_trusted() -> bool {
-    true
-}
-pub fn ask_to_paste() {}
 /// Only macOS has "Type for me" (an input method); Windows pastes.
 pub fn typing_state() -> crate::rules::Typing {
     crate::rules::Typing::Unavailable
@@ -982,15 +977,6 @@ pub fn type_text(_text: &str) -> Result<(), crate::rules::NotTyped> {
 }
 /// Only macOS has a "copy only" mode.
 pub fn copy_text(_text: &str) -> bool {
-    false
-}
-pub fn may_paste_into(_h: HWND) -> bool {
-    true
-}
-pub fn paste_access_page() -> &'static str {
-    ""
-}
-pub fn settings_in_front() -> bool {
     false
 }
 

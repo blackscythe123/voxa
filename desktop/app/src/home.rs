@@ -18,13 +18,6 @@ use crate::remote::Backend as Voxa;
 use crate::link::Command;
 use voxa_core::{Blocker, Network, Session};
 
-/// macOS: the page where Voxa is allowed to paste (the bar after an update that changed the signature).
-fn open_accessibility() {
-    #[cfg(target_os = "macos")]
-    crate::os::open_accessibility_settings();
-}
-
-
 // Segoe Fluent Icons code points, each followed by Microsoft's name for its glyph. The pair is
 // checked (the test below and the icons lint): E88C, LanguageCht, drew a Chinese character, not a gift.
 // macOS draws the same code points from its own font (os::ICON_FONT): a new icon goes there too.
@@ -913,7 +906,7 @@ impl Home {
     }
 
     /// Home bars from the updater (in context, never a toast; docs/notifications.md): Windows
-    /// "Voxa was updated", macOS "Voxa X is out" and "needs Accessibility access again".
+    /// "Voxa was updated", macOS "Voxa X is out".
     fn update_bars(&self, cx: &mut Context<Self>) -> Vec<AnyElement> {
         let u = self.voxa.read(cx).update_view().clone();
         let mut out = Vec::new();
@@ -950,7 +943,7 @@ impl Home {
                 info_bar(
                     Bar::Info,
                     &format!("Voxa {v} is out."),
-                    "To update, download it, quit Voxa, then drag the new Voxa into Applications and choose Replace. Your history and settings stay. The first time you open it, macOS may say it can't check Voxa. Go to System Settings, Privacy and Security, and choose Open Anyway. macOS may ask again for microphone and Accessibility access.",
+                    "To update, download it, quit Voxa, then drag the new Voxa into Applications and choose Replace. Your history and settings stay. The first time you open it, macOS may say it can't check Voxa. Go to System Settings, Privacy and Security, and choose Open Anyway. macOS may ask again for the microphone.",
                     Some(
                         div()
                             .flex()
@@ -964,18 +957,6 @@ impl Home {
                             .into_any_element(),
                     ),
                     Some(close(cx)),
-                )
-                .into_any_element(),
-            );
-        }
-        if u.mac_accessibility_again {
-            out.push(
-                info_bar(
-                    Bar::Warning,
-                    crate::update::ACCESS_TITLE,
-                    &crate::update::access_body(crate::os::paste_access_page()),
-                    Some(wbtn("ib-access", "Open settings", true).on_click(|_, _, _| open_accessibility()).into_any_element()),
-                    None,
                 )
                 .into_any_element(),
             );
@@ -2133,50 +2114,28 @@ impl Home {
                 .child(toggle("hold-to-talk", s.hold_to_talk).on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.voxa.update(cx, |v, cx| v.update_settings(|s| s.hold_to_talk = !s.hold_to_talk, cx)))))
                 .into_any_element(),
         );
-        // macOS: pasting needs a permission with a frightening name, so it is a choice, explained here.
-        let mac = cfg!(target_os = "macos");
-        let allowed = !mac || crate::os::accessibility_trusted();
-        let finish = crate::rules::Finish::now(s.type_for_me, crate::rules::pastes_for_user(mac, s.paste_for_me, || allowed));
-        let pastes = finish == crate::rules::Finish::Paste;
-        if mac {
-            use crate::rules::{Finish, Typing};
+        if crate::os::can_type() {
             let typing = self.voxa.read(cx).typing;
-            let mut ways = div().flex().flex_none().gap(px(6.));
-            for (i, way) in [Finish::Copy, Finish::Type, Finish::Paste].into_iter().enumerate() {
-                if way == Finish::Type && !crate::os::can_type() {
-                    continue;
-                }
-                ways = ways.child(self.chip(SharedString::from(format!("finish-{i}")), way.label(), finish == way, cx.listener(move |this, _: &ClickEvent, _, cx| {
-                    this.voxa.update(cx, |v, cx| v.update_settings(|s| way.choose(s), cx));
-                })));
-            }
+            let on = s.type_for_me;
             out.push(
                 card()
                     .mb(px(3.))
                     .child(icon(I_SEND, 18.).w(px(20.)))
-                    .child(
-                        div()
-                            .flex_1()
-                            .min_w(px(0.))
-                            .flex()
-                            .flex_col()
-                            .gap(px(10.))
-                            .child(row_text("When you finish", crate::rules::finish_text(finish, typing, allowed, crate::os::paste_access_page())))
-                            .child(ways),
-                    )
-                    .children((finish == Finish::Type && typing != Typing::On).then(|| wbtn("typing-access", "Open settings", false).on_click(|_, _, _| crate::os::open_keyboard_settings())))
-                    .children((pastes && !allowed).then(|| wbtn("paste-access", "Open settings", false).on_click(|_, _, _| crate::os::ask_to_paste())))
+                    .child(row_text("Type for me", crate::rules::typing_setting_text(on, typing).into()))
+                    .children((on && typing != crate::rules::Typing::On).then(|| wbtn("typing-access", "Open settings", false).on_click(|_, _, _| crate::os::open_keyboard_settings())))
+                    .child(toggle("type-for-me", on).on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.voxa.update(cx, |v, cx| v.update_settings(|s| s.type_for_me = !on, cx)))))
                     .into_any_element(),
             );
         }
-        if pastes {
+        // Voxa never pastes on a Mac.
+        if !cfg!(target_os = "macos") {
             out.push(
                 card()
                     .mb(px(3.))
                     .child(icon(I_COPY, 18.).w(px(20.)))
                     .child(row_text(
                         "Keep on the clipboard",
-                        if s.keep_on_clipboard { format!("After pasting, your words stay copied: press {} to paste them again anywhere.", if cfg!(target_os = "macos") { "Cmd+V" } else { "Ctrl+V" }) } else { "After pasting, Voxa puts back whatever you had copied before.".to_string() },
+                        if s.keep_on_clipboard { "After pasting, your words stay copied: press Ctrl+V to paste them again anywhere.".to_string() } else { "After pasting, Voxa puts back whatever you had copied before.".to_string() },
                     ))
                     .child(toggle("keep-clipboard", s.keep_on_clipboard).on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.voxa.update(cx, |v, cx| v.update_settings(|s| s.keep_on_clipboard = !s.keep_on_clipboard, cx)))))
                     .into_any_element(),

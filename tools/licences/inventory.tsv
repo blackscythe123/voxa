@@ -1,6 +1,6 @@
 # Every library, font, model and native library Voxa ships: kind, name, version, licence (SPDX), apps.
 # Written by tools/licences/generate.py; never edit by hand. tools/lint checks each licence and the fingerprint.
-# fingerprint 4b0e14ccb02b1c0f942525380b740a5aac0137dac1f3011a982270344629d29a
+# fingerprint 17561f5e001782365857c1001f361ffb3777c0c18b77ffc39ba948dcfd75cee7
 Rust crate	adler2	2.0.1	0BSD OR MIT OR Apache-2.0	windows,macos
 Rust crate	aho-corasick	1.1.5	Unlicense OR MIT	windows,macos
 Rust crate	aligned	0.4.3	MIT OR Apache-2.0	windows,macos
@@ -395,7 +395,7 @@ Rust crate	resvg	0.45.1	Apache-2.0 OR MIT	windows,macos
 Rust crate	rgb	0.8.53	MIT	windows,macos
 Rust crate	ring	0.17.14	Apache-2.0 AND ISC	windows,macos,android
 Rust crate	roxmltree	0.20.0	MIT OR Apache-2.0	windows,macos
-Rust crate	Rust standard library	1.100.0	MIT OR Apache-2.0	windows,macos,android
+Rust crate	Rust standard library	1.101.0	MIT OR Apache-2.0	windows,macos,android
 Rust crate	rust-embed	8.14.0	MIT	windows,macos
 Rust crate	rust-embed-utils	8.14.0	MIT	windows,macos
 Rust crate	rustc-hash	1.1.0	Apache-2.0/MIT	windows,macos

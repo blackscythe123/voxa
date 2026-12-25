@@ -43,8 +43,8 @@ sed "s/VERSION/$VERSION/g" desktop/macos/Info.plist > "$APP/Contents/Info.plist"
 
 # Signing. With the stable certificate (desktop.yml imports it and exports VOXA_MAC_SIGN_IDENTITY,
 # with VOXA_MAC_KEYCHAIN) the designated requirement stays the same across updates, so macOS keeps
-# the microphone and Accessibility grants. Without it: ad hoc, and every update asks for
-# Accessibility again. check-signature.sh then holds the requirement to designated-requirement.txt.
+# the microphone permission. Without it: ad hoc, and every update asks for it again.
+# check-signature.sh then holds the requirement to designated-requirement.txt.
 IDENTITY="${VOXA_MAC_SIGN_IDENTITY:--}"
 KEYCHAIN_ARGS=()
 if [ "$IDENTITY" != "-" ] && [ -n "${VOXA_MAC_KEYCHAIN:-}" ]; then KEYCHAIN_ARGS=(--keychain "$VOXA_MAC_KEYCHAIN"); fi

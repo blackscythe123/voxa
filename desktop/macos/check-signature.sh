@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# The guard that keeps macOS Accessibility grants alive across updates. Runs on macOS after signing.
+# The guard that keeps the microphone permission alive across updates. Runs on macOS after signing.
 #
 # macOS stores each grant against the app's designated requirement. If it changes, the switch in
 # System Settings can still look on while access is silently denied. So:
@@ -18,7 +18,7 @@ EXPECTED=$(grep '^designated =>' "$EXPECTED_FILE" 2>/dev/null || true)
 
 if [ -n "$EXPECTED" ]; then
   if [ "$ACTUAL" != "$EXPECTED" ]; then
-    echo "::error::The designated requirement changed. Every Mac user would lose the Accessibility grant." >&2
+    echo "::error::The designated requirement changed. macOS would ask every Mac user for the microphone again." >&2
     echo "expected: $EXPECTED" >&2
     echo "actual:   $ACTUAL" >&2
     exit 1

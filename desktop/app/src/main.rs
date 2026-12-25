@@ -283,8 +283,6 @@ pub(crate) struct Voxa {
     after_check: Vec<u64>,
     /// The paste of this job was refused by an admin window: the strip says so.
     paste_refused: Option<JobId>,
-    /// macOS: the dictation it didn't allow Voxa to paste, for the strip's words and button.
-    paste_access: Option<rules::PasteAccess>,
     /// macOS: the last dictation that was copied for the user to paste.
     copied: Option<rules::Copied>,
     /// macOS: the last dictation "Type for me" typed.
@@ -367,12 +365,6 @@ impl Voxa {
         let type_for_me = settings.type_for_me;
         if type_for_me {
             os::typing_on(false);
-        }
-        // Allowed before "Paste for me" existed: written down as on, so an update that makes macOS
-        // take the permission away says so instead of quietly turning into copy only.
-        if cfg!(target_os = "macos") && settings_ok && settings.paste_for_me.is_none() && os::accessibility_trusted() {
-            settings.paste_for_me = Some(true);
-            settings.save(&data_dir());
         }
         if settings_ok {
             if let Some(n) = import::run_once(&electron_dir(), &data_dir(), &mut history, &mut settings) {
@@ -484,7 +476,6 @@ impl Voxa {
                     }
                     // About once a second: the update check and the install gate (update.rs).
                     if v.command_tick % 25 == 0 {
-                        v.paste_access_tick(cx);
                         if v.typing_waits && os::typing_runs() {
                             os::log("input method: on");
                             v.typing_waits = false;
@@ -661,7 +652,6 @@ impl Voxa {
             user_asked: Default::default(),
             after_check: Vec::new(),
             paste_refused: None,
-            paste_access: None,
             copied: None,
             typed: None,
             typing_waits: type_for_me,
@@ -1264,10 +1254,6 @@ impl Voxa {
         self.job_entries.iter().find(|(_, e)| **e == id).map(|(j, _)| *j)
     }
 
-    fn pastes(&self) -> bool {
-        !self.settings.type_for_me && rules::pastes_for_user(cfg!(target_os = "macos"), self.settings.paste_for_me, os::accessibility_trusted)
-    }
-
     /// Set "Type for me" up, or take it away. `ask`: the user has just chosen, so macOS may ask.
     fn set_typing(&mut self, ask: bool) {
         if self.settings.type_for_me {
@@ -1279,31 +1265,30 @@ impl Voxa {
         }
     }
 
-    /// Whether Voxa puts the words where the cursor is (by typing or pasting) or only copies them.
+    /// Whether Voxa puts the words where the cursor is or only copies them (macOS without "Type for me").
     fn delivers(&self) -> bool {
-        self.settings.type_for_me || self.pastes()
+        !cfg!(target_os = "macos") || self.settings.type_for_me
     }
 
-    /// macOS, nothing turned on: the words go on the clipboard and that is the whole delivery.
+    /// macOS, "Type for me" off or not possible here: the words go on the clipboard and that is the whole delivery.
     fn copy_only(&mut self, job: JobId, text: &str) -> Delivery {
-        self.paste_access = None;
         if !os::copy_text(text) {
             os::log("FAIL could not write the clipboard");
             return Delivery::Failed;
         }
         os::log("copied for the user to paste");
-        self.copied = Some(rules::Copied { job, not_allowed_in: None, reopen: None });
+        self.copied = Some(rules::Copied { job, reopen: None });
         Delivery::Pasted
     }
 
     fn paste(&mut self, job: JobId, text: &str) -> Delivery {
-        // macOS: typed, or pasted, or copied, as chosen in Settings. What can't be typed is copied.
+        // macOS: typed if that is on. What can't be typed is copied, never pasted.
         self.typed = None;
         if self.settings.type_for_me {
             let reopen = match os::type_text(text) {
                 Ok(()) => {
                     os::log(&format!("typed into {}", os::describe(os::foreground())));
-                    (self.copied, self.paste_access, self.typed) = (None, None, Some(job));
+                    (self.copied, self.typed) = (None, Some(job));
                     return Delivery::Pasted;
                 }
                 Err(why) => {
@@ -1319,74 +1304,17 @@ impl Voxa {
             }
             return done;
         }
-        if !self.pastes() {
+        if !self.delivers() {
             return self.copy_only(job, text);
         }
-        self.copied = None;
         match os::paste_here(text, self.settings.keep_on_clipboard) {
             rules::PasteResult::Pasted => Delivery::Pasted,
             rules::PasteResult::Refused => {
                 self.paste_refused = Some(job);
                 Delivery::Failed
             }
-            // The user chose which apps Voxa may paste into, and this isn't one: no nagging.
-            rules::PasteResult::NoAccess if os::accessibility_trusted() => {
-                self.paste_access = None;
-                self.copied = Some(rules::Copied { job, not_allowed_in: Some(os::app_name(os::foreground())), reopen: None });
-                Delivery::Pasted
-            }
-            rules::PasteResult::NoAccess => {
-                self.paste_access = Some(rules::PasteAccess { job, allowed: false });
-                Delivery::Failed
-            }
-            rules::PasteResult::Failed => {
-                self.paste_access = None;
-                Delivery::Failed
-            }
+            rules::PasteResult::Failed => Delivery::Failed,
         }
-    }
-
-    /// The blocked paste on the strip, if any: its permission can be given at any moment.
-    fn blocked_paste(&self) -> Option<rules::PasteAccess> {
-        self.paste_access.filter(|a| *self.flow.state() == State::NeedsYou(voxa_core::Problem::PasteFailed { job: a.job }))
-    }
-
-    /// The app a dictation was started in, as a window the platform module knows.
-    fn target_window(&self, job: JobId) -> Option<u64> {
-        self.flow.job(job).map(|j| j.target.window)
-    }
-
-    /// macOS: notice within a second that the user allowed Voxa to paste, no restart needed.
-    fn paste_access_tick(&mut self, cx: &mut Context<Self>) {
-        let Some(blocked) = self.blocked_paste() else { return };
-        let Some(target) = self.target_window(blocked.job) else { return };
-        let allowed = os::may_paste_into(target as _);
-        if allowed != blocked.allowed {
-            os::log(&format!("permission to paste: {}", if allowed { "given" } else { "taken away" }));
-            self.paste_access = Some(rules::PasteAccess { allowed, ..blocked });
-            cx.notify();
-        }
-    }
-
-    /// The strip's one button. For a paste macOS didn't allow it opens the settings page, and
-    /// once allowed it pastes: into the app the dictation started in if Settings is still in front.
-    fn strip_action(&mut self, cx: &mut Context<Self>) {
-        if let Some(blocked) = self.blocked_paste() {
-            if !blocked.allowed {
-                os::log("opening the settings page that lets Voxa paste");
-                return os::ask_to_paste();
-            }
-            if let Some(target) = self.target_window(blocked.job).filter(|_| os::settings_in_front()) {
-                os::switch_to(target as _);
-                // macOS may refuse to bring the other app forward: never paste into Settings. The
-                // strip stays and says to click where the text goes.
-                if os::settings_in_front() {
-                    os::log("Settings is still in front: not pasting there");
-                    return;
-                }
-            }
-        }
-        self.handle(Event::Action, cx);
     }
 
     /// Start the next background upload when its turn comes (called every tick).
@@ -2178,7 +2106,7 @@ impl Voxa {
 
         let mut row: Vec<AnyElement> = vec![mark.into_any_element(), glyph(&state, self.frame)];
         // The desktop knows more than the core about an admin window or a mic held by another app.
-        let text = rules::strip_override(&state, self.paste_refused, self.paste_access, self.mic_note).or_else(|| rules::blank_reply_text(&self.flow, cfg!(target_os = "macos"))).or_else(|| rules::typed_text(&self.flow, self.typed)).or_else(|| rules::copied_text(&state, self.copied.as_ref(), self.delivers())).filter(|_| self.strip_preview.is_none()).or_else(|| strip_text(flow));
+        let text = rules::strip_override(&state, self.paste_refused, self.mic_note).or_else(|| rules::blank_reply_text(&self.flow, cfg!(target_os = "macos"))).or_else(|| rules::typed_text(&self.flow, self.typed)).or_else(|| rules::copied_text(&state, self.copied.as_ref(), self.delivers())).filter(|_| self.strip_preview.is_none()).or_else(|| strip_text(flow));
 
         match &state {
             State::Recording { job, paused, .. } => {
@@ -2252,7 +2180,7 @@ impl Voxa {
                     if let Some(a) = t.action.clone() {
                         row.push(
                             button("action", a, true)
-                                .on_click(cx.listener(|v, _: &ClickEvent, _, cx| v.strip_action(cx)))
+                                .on_click(cx.listener(|v, _: &ClickEvent, _, cx| v.handle(Event::Action, cx)))
                                 .into_any_element(),
                         );
                     }
@@ -2806,16 +2734,6 @@ mod tests {
         assert!(mac.contains("class_replaceMethod(class, sel!(canBecomeKeyWindow)"));
         // Every strip goes through it, also a rebuilt one.
         assert_eq!(include_str!("main.rs").matches(concat!("os::make_", "overlay(h);")).count(), 2);
-    }
-
-    /// "Paste" with System Settings still in front pasted into Settings and said Pasted.
-    #[test]
-    fn the_strips_paste_never_goes_into_system_settings() {
-        let main = include_str!("main.rs");
-        let action = &main[main.find("fn strip_action(").unwrap()..];
-        let switched = action.find("os::switch_to(target as _);").unwrap();
-        let check = switched + action[switched..].find("if os::settings_in_front() {").expect("looked at again after switching");
-        assert!(check < action.find("self.handle(Event::Action, cx);").unwrap());
     }
 
     /// Every macOS start logged "RefCell already borrowed": AppKit draws a window (or reports its new
