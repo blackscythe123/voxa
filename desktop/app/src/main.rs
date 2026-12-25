@@ -485,7 +485,7 @@ impl Voxa {
                     // About once a second: the update check and the install gate (update.rs).
                     if v.command_tick % 25 == 0 {
                         v.paste_access_tick(cx);
-                        if v.typing_waits && os::select_typing() {
+                        if v.typing_waits && os::typing_runs() {
                             os::log("input method: on");
                             v.typing_waits = false;
                         }

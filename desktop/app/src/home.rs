@@ -2137,8 +2137,8 @@ impl Home {
         let mac = cfg!(target_os = "macos");
         let allowed = !mac || crate::os::accessibility_trusted();
         let pastes = crate::rules::pastes_for_user(mac, s.paste_for_me, || allowed);
-        let typing = crate::os::typing_state();
-        if typing != crate::rules::Typing::Unavailable {
+        if crate::os::can_type() {
+            let typing = self.voxa.read(cx).typing;
             let on = s.type_for_me;
             out.push(
                 card()

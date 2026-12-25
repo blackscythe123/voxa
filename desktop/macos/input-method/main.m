@@ -5,6 +5,7 @@
 // Voxa sends it "<bundle id of the app in front>\n<text>" over a socket in the user's private cache
 // folder and gets one word back (see answer below). It never sees what the user types: it handles
 // no key events. It keeps and logs no text.
+#import <Carbon/Carbon.h>
 #import <Cocoa/Cocoa.h>
 #import <InputMethodKit/InputMethodKit.h>
 #import <Security/Security.h>
@@ -115,8 +116,38 @@ static int listenAt(NSString *host) {
     return fd;
 }
 
-int main(void) {
+// `VoxaInput state|enable|select|remove|register <path>`, run by Voxa: do that, then print how far
+// macOS has it set up: off, ready (turned on, not selected) or on. A process of its own each time,
+// because macOS gives a process one snapshot of the list: Voxa would never see a change made in
+// Keyboard settings, nor its own after turning it off.
+static int setUp(NSString *what, NSString *path) {
+    if ([what isEqual:@"register"]) {
+        OSStatus status = path ? TISRegisterInputSource((__bridge CFURLRef)[NSURL fileURLWithPath:path]) : paramErr;
+        if (status != noErr) return 1;
+    }
+    NSDictionary *query = @{(__bridge id)kTISPropertyBundleID: NSBundle.mainBundle.bundleIdentifier};
+    CFArrayRef list = TISCreateInputSourceList((__bridge CFDictionaryRef)query, true);
+    TISInputSourceRef me = list && CFArrayGetCount(list) ? (TISInputSourceRef)CFArrayGetValueAtIndex(list, 0) : NULL;
+    if (!me) {
+        puts("off");
+        return 0;
+    }
+    BOOL enabled = CFBooleanGetValue(TISGetInputSourceProperty(me, kTISPropertyInputSourceIsEnabled));
+    BOOL selected = CFBooleanGetValue(TISGetInputSourceProperty(me, kTISPropertyInputSourceIsSelected));
+    if ([what isEqual:@"enable"] && !enabled) TISEnableInputSource(me);
+    if ([what isEqual:@"select"] && enabled && !selected) selected = TISSelectInputSource(me) == noErr;
+    if ([what isEqual:@"remove"]) {
+        TISDeselectInputSource(me);
+        TISDisableInputSource(me);
+        enabled = NO;
+    }
+    puts(!enabled ? "off" : selected ? "on" : "ready");
+    return 0;
+}
+
+int main(int count, char **words) {
     @autoreleasepool {
+        if (count > 1) return setUp(@(words[1]), count > 2 ? @(words[2]) : nil);
         // A caller that hangs up before its answer must not end this process (SO_NOSIGPIPE can't be
         // set on a socket that is already closed at the other end).
         signal(SIGPIPE, SIG_IGN);

@@ -27,7 +27,7 @@ pub(crate) struct Backend {
     /// What the room sounds like, for the ink line.
     room: crate::rules::Room,
     /// macOS, "Type for me": changes in Keyboard settings, outside Voxa.
-    typing: crate::rules::Typing,
+    pub(crate) typing: crate::rules::Typing,
     pub(crate) signing_in: bool,
     /// A setting couldn't be saved (settings.json unreadable): shown on the Settings page.
     pub(crate) settings_error: Option<String>,
@@ -49,7 +49,7 @@ impl Backend {
             mic_name: live.mic_name.clone(),
             levels: VecDeque::new(),
             room: Default::default(),
-            typing: os::typing_state(),
+            typing: crate::rules::Typing::On,
             signing_in: live.signing_in,
             settings_error: None,
             words_error: None,
@@ -75,9 +75,16 @@ impl Backend {
                             }
                             cx.notify();
                         }
-                        if tick % 25 == 0 && b.settings.type_for_me && os::typing_state() != b.typing {
-                            b.typing = os::typing_state();
-                            cx.notify();
+                        if tick % 25 == 0 && b.settings.type_for_me && os::can_type() {
+                            cx.spawn(async move |this, cx| {
+                                let now = cx.background_executor().spawn(async { os::typing_state() }).await;
+                                let _ = this.update(cx, |b, cx| {
+                                    if std::mem::replace(&mut b.typing, now) != now {
+                                        cx.notify();
+                                    }
+                                });
+                            })
+                            .detach();
                         }
                         if tick % 6 == 0 {
                             let was = b.live.update.close_for_update;

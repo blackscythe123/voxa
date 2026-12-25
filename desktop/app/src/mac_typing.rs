@@ -10,6 +10,8 @@ use std::os::fd::AsRawFd;
 use std::os::unix::ffi::OsStrExt;
 use std::os::unix::net::UnixStream;
 use std::path::{Path, PathBuf};
+use std::sync::OnceLock;
+use std::sync::mpsc::Sender;
 use std::time::Duration;
 
 use cocoa::base::id;
@@ -26,20 +28,6 @@ type Ref = *const c_void;
 
 const SUFFIX: &str = ".inputmethod.Voxa";
 const BUNDLE: &str = "Voxa Input.app";
-
-#[link(name = "Carbon", kind = "framework")]
-unsafe extern "C" {
-    static kTISPropertyBundleID: CFStringRef;
-    static kTISPropertyInputSourceIsEnabled: CFStringRef;
-    static kTISPropertyInputSourceIsSelected: CFStringRef;
-    fn TISCreateInputSourceList(properties: Ref, all_installed: u8) -> Ref;
-    fn TISGetInputSourceProperty(source: Ref, key: CFStringRef) -> Ref;
-    fn TISRegisterInputSource(url: Ref) -> i32;
-    fn TISEnableInputSource(source: Ref) -> i32;
-    fn TISDisableInputSource(source: Ref) -> i32;
-    fn TISSelectInputSource(source: Ref) -> i32;
-    fn TISDeselectInputSource(source: Ref) -> i32;
-}
 
 #[link(name = "Security", kind = "framework")]
 unsafe extern "C" {
@@ -122,39 +110,26 @@ fn same_dir(a: &Path, b: &Path) -> bool {
     files(a, a, &mut x).is_ok() && files(b, b, &mut y).is_ok() && x == y
 }
 
-/// macOS's entry for the input method, given to `f`; None when it knows of none.
-fn with_source<T>(f: impl FnOnce(Ref) -> T) -> Option<T> {
-    let bundle = CFString::new(&input_id()?);
-    unsafe {
-        let key = CFString::wrap_under_get_rule(kTISPropertyBundleID);
-        let query = CFDictionary::from_CFType_pairs(&[(key, bundle)]);
-        let list = TISCreateInputSourceList(query.as_concrete_TypeRef() as Ref, 1);
-        if list.is_null() {
-            return None;
-        }
-        let list: core_foundation::array::CFArray<CFType> = TCFType::wrap_under_create_rule(list as _);
-        list.get(0).map(|s| f(s.as_CFTypeRef()))
-    }
-}
-
-fn flag(source: Ref, key: CFStringRef) -> bool {
-    unsafe {
-        let v = TISGetInputSourceProperty(source, key);
-        !v.is_null() && core_foundation::boolean::CFBoolean::wrap_under_get_rule(v as _).into()
-    }
-}
-
-/// How far "Type for me" is set up.
-pub fn typing_state() -> Typing {
-    if shipped().is_none() || installed().is_none() {
-        return Typing::Unavailable;
-    }
-    let found = with_source(|s| unsafe { (flag(s, kTISPropertyInputSourceIsEnabled), flag(s, kTISPropertyInputSourceIsSelected)) });
-    match found {
-        Some((true, true)) => Typing::On,
-        Some((true, false)) => Typing::Ready,
+/// Have the shipped input method set itself up in macOS, or only say how far it is (see setUp in
+/// main.m). Takes a few hundredths of a second: never on the thread that draws.
+fn set_up(what: &str, path: Option<&Path>) -> Typing {
+    let Some(exe) = shipped().filter(|_| installed().is_some()).map(|p| p.join("Contents/MacOS/VoxaInput")) else { return Typing::Unavailable };
+    let out = std::process::Command::new(exe).arg(what).args(path).output();
+    match out.as_ref().map(|o| o.stdout.trim_ascii()) {
+        Ok(b"on") => Typing::On,
+        Ok(b"ready") => Typing::Ready,
         _ => Typing::Off,
     }
+}
+
+/// How far "Type for me" is set up, as macOS says now (slow: see [`set_up`]).
+pub fn typing_state() -> Typing {
+    set_up("state", None)
+}
+
+/// Whether this Voxa has an input method to offer.
+pub fn can_type() -> bool {
+    shipped().is_some() && installed().is_some()
 }
 
 /// End the running input method; macOS starts the installed one again when it is next needed.
@@ -195,21 +170,57 @@ fn install() -> Result<bool, String> {
     }
     done.map_err(|e: std::io::Error| e.to_string())?;
     stop_running();
-    let path = CFString::new(&to.to_string_lossy());
-    let status = unsafe {
-        let url: id = msg_send![class!(NSURL), fileURLWithPath: path.as_concrete_TypeRef() as id];
-        TISRegisterInputSource(url as Ref)
-    };
-    if status != 0 {
-        return Err(format!("macOS didn't take it ({status})"));
-    }
+    set_up("register", Some(&to));
     Ok(true)
+}
+
+enum Job {
+    On { ask: bool },
+    Check,
+    Off,
+}
+
+/// Setting it up runs on a thread of its own, one thing at a time and in order.
+fn worker() -> &'static Sender<Job> {
+    static WORKER: OnceLock<Sender<Job>> = OnceLock::new();
+    WORKER.get_or_init(|| {
+        let (tx, rx) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            let mut tries = 0;
+            for job in rx {
+                match job {
+                    Job::On { ask } => turn_on(ask),
+                    Job::Check => check(&mut tries),
+                    Job::Off => turn_off(),
+                }
+            }
+        });
+        tx
+    })
 }
 
 /// The user turned "Type for me" on (`ask`: macOS may open Keyboard settings), or Voxa started
 /// with it on (never asks).
 pub fn typing_on(ask: bool) {
-    if shipped().is_none() {
+    let _ = worker().send(Job::On { ask });
+}
+
+/// "Type for me" was turned off: out of macOS's list and off the disk.
+pub fn typing_off() {
+    let _ = worker().send(Job::Off);
+}
+
+/// True once the input method runs. Until then, called once a second, it gets it going.
+pub fn typing_runs() -> bool {
+    let runs = running();
+    if !runs {
+        let _ = worker().send(Job::Check);
+    }
+    runs
+}
+
+fn turn_on(ask: bool) {
+    if !can_type() {
         return;
     }
     match install() {
@@ -217,57 +228,47 @@ pub fn typing_on(ask: bool) {
         Ok(false) => {}
         Err(e) => return log(&format!("FAIL installing the input method: {e}")),
     }
-    if ask && typing_state() == Typing::Off {
-        let status = with_source(|s| unsafe { TISEnableInputSource(s) });
-        log(&format!("input method: asked macOS to turn it on ({status:?})"));
+    if ask {
+        log(&format!("input method: asked macOS to turn it on (was {:?})", set_up("enable", None)));
     }
-    select_typing();
 }
 
-/// Turned on in Keyboard settings but not running: start it. True once it runs. Asked about once a
-/// second until then. After an update or a crash macOS leaves it stopped while its list still says
-/// "selected", so Voxa opens it, and again every five seconds if it doesn't answer.
-pub fn select_typing() -> bool {
-    static TRIES: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+/// Turned on in Keyboard settings but not running: start it. After an update or a crash macOS
+/// leaves it stopped while its list still says "selected", so Voxa opens it, and again every five
+/// checks if it doesn't answer.
+fn check(tries: &mut u32) {
+    if running() {
+        *tries = 0;
+        return;
+    }
     match typing_state() {
-        Typing::On if running() => {
-            TRIES.store(0, std::sync::atomic::Ordering::Relaxed);
-            return true;
-        }
         Typing::On => {
-            if TRIES.fetch_add(1, std::sync::atomic::Ordering::Relaxed) % 5 == 0 {
+            if *tries % 5 == 0 {
                 if let Some(at) = installed() {
                     let done = std::process::Command::new("/usr/bin/open").arg("-g").arg(&at).status();
                     log(&format!("input method: opened ({:?})", done.map(|s| s.success())));
                 }
             }
+            *tries += 1;
         }
-        Typing::Ready => {
-            let status = with_source(|s| unsafe { TISSelectInputSource(s) });
-            log(&format!("input method: selected ({status:?})"));
-        }
+        Typing::Ready => log(&format!("input method: selected (now {:?})", set_up("select", None))),
         Typing::Off | Typing::Unavailable => {}
     }
-    false
 }
 
-/// Whether the input method answers.
-fn running() -> bool {
-    socket_path().is_some_and(|p| UnixStream::connect(p).is_ok())
-}
-
-/// "Type for me" was turned off: out of macOS's list and off the disk.
-pub fn typing_off() {
+fn turn_off() {
     let Some(at) = installed().filter(|p| p.exists()) else { return };
-    with_source(|s| unsafe {
-        TISDeselectInputSource(s);
-        TISDisableInputSource(s);
-    });
+    set_up("remove", None);
     stop_running();
     match std::fs::remove_dir_all(&at) {
         Ok(()) => log("input method: removed"),
         Err(e) => log(&format!("FAIL removing the input method: {e}")),
     }
+}
+
+/// Whether the input method answers.
+fn running() -> bool {
+    socket_path().is_some_and(|p| UnixStream::connect(p).is_ok())
 }
 
 /// The page where macOS lists it.
@@ -383,6 +384,14 @@ mod tests {
         std::fs::write(a.join("Contents/MacOS/x"), "2").unwrap();
         assert!(!same_dir(&a, &b), "another version");
         let _ = std::fs::remove_dir_all(&root);
+    }
+
+    /// macOS gives a process one snapshot of its keyboards: asked in Voxa itself, turning "Type for
+    /// me" off and on again never came back on.
+    #[test]
+    fn macos_is_always_asked_from_a_new_process() {
+        let me = include_str!("mac_typing.rs");
+        assert!(!me[..me.find("mod tests").unwrap()].contains("TIS"));
     }
 
     /// The dictation is never logged, by either side.

@@ -970,8 +970,11 @@ pub fn typing_state() -> crate::rules::Typing {
 }
 pub fn typing_on(_ask: bool) {}
 pub fn typing_off() {}
-pub fn select_typing() -> bool {
+pub fn typing_runs() -> bool {
     true
+}
+pub fn can_type() -> bool {
+    false
 }
 pub fn open_keyboard_settings() {}
 pub fn type_text(_text: &str) -> Result<(), crate::rules::NotTyped> {
