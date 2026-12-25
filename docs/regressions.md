@@ -54,6 +54,7 @@ tools/lint.
 | "Paste" on the Mac strip right after allowing it pasted into System Settings, still in front, and said Pasted | 12-24 | 22a7701 | dM::the_strips_paste_never_goes_into_system_settings | partly manual (needs System Settings in front) |
 | Esc in any app cancelled a recording on a Mac and nothing on the strip said so | 12-24 | 30253b1 | dRu::the_mac_strip_says_that_esc_cancels_only_while_it_does | automated |
 | The paused strip was cut off at both ends on a Mac when the app had a long name | 12-24 | cb8539a | dSR::a_strip_that_came_out_at_the_default_window_size_is_put_back_to_its_own | partly manual (looking at the strip) |
+| The ink line on a Mac went up and down in silence almost as much as with a voice: the mic hears a quiet room at about -37 dB, which the fixed scale draws as speech | 12-25 | fix/mac-mic-animation | dRu::a_mac_room_draws_a_flat_line_and_a_voice_does_not | partly manual (looking at the strip) |
 
 ### Desktop strip, focus and windows
 

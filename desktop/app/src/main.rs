@@ -305,6 +305,8 @@ pub(crate) struct Voxa {
     audio_paths: HashMap<JobId, PathBuf>,
     peaks: HashMap<JobId, f32>,
     pub(crate) levels: VecDeque<f32>,
+    /// What the room sounds like, for the ink line.
+    room: rules::Room,
     gpt: Arc<ChatGpt>,
     session: rules::SessionSlot<GptSession>,
     last_check: Instant,
@@ -482,7 +484,7 @@ impl Voxa {
                         v.open_home(None, cx);
                     }
                     if v.mic_testing {
-                        let lvl = audio::level().max(v.levels.back().copied().unwrap_or(0.0) * 0.88);
+                        let lvl = v.room.voice(audio::level(), cfg!(target_os = "macos")).max(v.levels.back().copied().unwrap_or(0.0) * 0.88);
                         v.levels.push_back(lvl);
                         while v.levels.len() > QUILL_CYCLE {
                             v.levels.pop_front();
@@ -572,7 +574,7 @@ impl Voxa {
                         }
                     }
                     if matches!(v.flow.state(), State::Recording { paused: false, .. }) {
-                        let raw = if fake_mode() { stand_in::level(v.frame as f32 * 0.35) } else { audio::level() };
+                        let raw = if fake_mode() { stand_in::level(v.frame as f32 * 0.35) } else { v.room.voice(audio::level(), cfg!(target_os = "macos")) };
                         // Rises at once with the voice, settles over ~0.3 s, so the ink doesn't flicker.
                         let last = v.levels.back().copied().unwrap_or(0.0);
                         let lvl = raw.max(last * 0.88);
@@ -661,6 +663,7 @@ impl Voxa {
             audio_paths: HashMap::new(),
             peaks: HashMap::new(),
             levels: VecDeque::new(),
+            room: rules::Room::default(),
             gpt: Arc::new(ChatGpt::new()),
             session: rules::SessionSlot::default(),
             last_check: Instant::now(),
@@ -921,6 +924,7 @@ impl Voxa {
                 self.talk.start(self.rec_started);
                 self.frame = 0;
                 self.levels.clear();
+                self.room.new_take();
                 if fake_mode() {
                     return;
                 }
@@ -1770,6 +1774,7 @@ impl Voxa {
                     self.mic_testing = true;
                     self.mic_on = true;
                     self.levels.clear();
+                    self.room.new_take();
                     os::log("mic test on");
                 }
             }
