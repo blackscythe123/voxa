@@ -1265,7 +1265,7 @@ impl Voxa {
     }
 
     fn pastes(&self) -> bool {
-        rules::pastes_for_user(cfg!(target_os = "macos"), self.settings.paste_for_me, os::accessibility_trusted)
+        !self.settings.type_for_me && rules::pastes_for_user(cfg!(target_os = "macos"), self.settings.paste_for_me, os::accessibility_trusted)
     }
 
     /// Set "Type for me" up, or take it away. `ask`: the user has just chosen, so macOS may ask.
@@ -1297,7 +1297,7 @@ impl Voxa {
     }
 
     fn paste(&mut self, job: JobId, text: &str) -> Delivery {
-        // macOS: typed if that is on and works here, else pasted if that is on, else copied.
+        // macOS: typed, or pasted, or copied, as chosen in Settings. What can't be typed is copied.
         self.typed = None;
         if self.settings.type_for_me {
             let reopen = match os::type_text(text) {
@@ -1313,13 +1313,11 @@ impl Voxa {
                     (why == rules::NotTyped::AppNotConnected).then(|| os::app_name(os::foreground()))
                 }
             };
-            if !self.pastes() {
-                let done = self.copy_only(job, text);
-                if let Some(c) = self.copied.as_mut() {
-                    c.reopen = reopen;
-                }
-                return done;
+            let done = self.copy_only(job, text);
+            if let Some(c) = self.copied.as_mut() {
+                c.reopen = reopen;
             }
+            return done;
         }
         if !self.pastes() {
             return self.copy_only(job, text);

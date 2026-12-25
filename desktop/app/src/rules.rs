@@ -279,12 +279,50 @@ impl NotTyped {
     }
 }
 
-/// Settings, under "Type for me".
-pub fn typing_setting_text(on: bool, state: Typing) -> &'static str {
-    match (on, state) {
-        (false, _) => "Voxa types your words where your cursor is. The first time, macOS may ask you to add Voxa as a keyboard. It needs no other permission and doesn't see what you type.",
-        (true, Typing::On) => "Voxa types your words where your cursor is. If an app that was already open doesn't get them, quit it and open it again once.",
-        (true, _) => "One step left: turn on Voxa in Keyboard settings, under input sources. Until then your words are copied.",
+/// macOS, Settings: what Voxa does with the words when a dictation ends. One choice, not two
+/// switches: with "Paste for me" off and "Type for me" on, the words still appeared by themselves.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Finish {
+    Copy,
+    Type,
+    Paste,
+}
+
+impl Finish {
+    pub fn now(types: bool, pastes: bool) -> Self {
+        match (types, pastes) {
+            (true, _) => Self::Type,
+            (false, true) => Self::Paste,
+            (false, false) => Self::Copy,
+        }
+    }
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Copy => "Copy only",
+            Self::Type => "Type for me",
+            Self::Paste => "Paste for me",
+        }
+    }
+
+    /// Exactly one way is on.
+    pub fn choose(self, s: &mut crate::store::Settings) {
+        s.type_for_me = self == Self::Type;
+        s.paste_for_me = Some(self == Self::Paste);
+    }
+}
+
+/// Settings, under that choice: what it does, and what macOS will ask. `allowed`: macOS lets Voxa
+/// paste; `page`: where it is allowed.
+pub fn finish_text(finish: Finish, typing: Typing, allowed: bool, page: &str) -> String {
+    let per_app = page == "System & App Protection Override";
+    match finish {
+        Finish::Copy => "Your words are copied, and you press Cmd+V. Nothing is put in for you.".into(),
+        Finish::Type if typing == Typing::On => "Voxa puts all your words where your cursor is, with no permission to give. If an app that was already open doesn't get them, quit it and open it again once.".into(),
+        Finish::Type => "One step left: turn on Voxa in Keyboard settings, under input sources. Until then your words are copied.".into(),
+        Finish::Paste if allowed && per_app => format!("Voxa presses Cmd+V for you in the apps you allow in {page}. Elsewhere your words are copied."),
+        Finish::Paste if allowed => "Voxa presses Cmd+V for you.".into(),
+        Finish::Paste => format!("macOS has to allow it, in {page}: add Voxa with the plus button. macOS warns that an app allowed there could control your Mac. Voxa uses it only to press Cmd+V.{}", if per_app { " You can allow only the apps you dictate into." } else { "" }),
     }
 }
 
@@ -308,18 +346,6 @@ pub fn access_page(per_app: bool, major: Option<u32>) -> &'static str {
         (true, _) => "System & App Protection Override",
         (false, Some(27..)) => "Device Control and Data Access",
         _ => "Accessibility",
-    }
-}
-
-/// Settings, under "Paste for me": what it does, and what macOS will say about it.
-pub fn paste_setting_text(on: bool, allowed: bool, page: &str, types: bool) -> String {
-    let chosen_apps = if page == "System & App Protection Override" { " You can allow only the apps you dictate into." } else { "" };
-    match (on, allowed) {
-        (false, _) if types => "Off: where Voxa can't type, your words are copied and you press Cmd+V.".into(),
-        (false, _) => "Off: your words are copied and you press Cmd+V. Voxa needs no permission for that.".into(),
-        (true, true) if page != "System & App Protection Override" => "Voxa presses Cmd+V for you.".into(),
-        (true, true) => format!("Voxa presses Cmd+V for you in the apps you allow in {page}. Elsewhere your words are copied."),
-        (true, false) => format!("macOS has to allow it, in {page}: add Voxa with the plus button. macOS warns that an app allowed there could control your Mac. Voxa uses it only to press Cmd+V.{chosen_apps}"),
     }
 }
 
@@ -661,10 +687,10 @@ mod tests {
         assert_eq!(words(Some("Notes".into())).detail.as_deref(), Some("Voxa isn't allowed to paste in Notes"));
         assert!(copied_text(&state, None, true).is_none(), "pasted: the usual words");
         assert!(copied_text(&State::NeedsYou(Problem::SignInToSend { job: JobId(1) }), None, true).is_none());
-        assert!(paste_setting_text(false, false, "Accessibility", false).contains("no permission"));
-        assert!(paste_setting_text(true, false, "System & App Protection Override", false).contains("only the apps you dictate into"));
-        assert!(!paste_setting_text(true, false, "Accessibility", false).contains("only the apps"), "before 27.3 it is all or nothing");
-        assert_eq!(paste_setting_text(true, true, "Accessibility", false), "Voxa presses Cmd+V for you.", "and then it covers every app");
+        let paste = |allowed, page| finish_text(Finish::Paste, Typing::Off, allowed, page);
+        assert!(paste(false, "System & App Protection Override").contains("only the apps you dictate into"));
+        assert!(!paste(false, "Accessibility").contains("only the apps"), "before 27.3 it is all or nothing");
+        assert_eq!(paste(true, "Accessibility"), "Voxa presses Cmd+V for you.", "and then it covers every app");
         assert_eq!([access_page(false, Some(15)), access_page(false, Some(27)), access_page(true, Some(27)), access_page(false, None)], ["Accessibility", "Device Control and Data Access", "System & App Protection Override", "Accessibility"]);
         // Nothing asks macOS for the permission at start; only the setting and the strip's button do.
         let main = include_str!("main.rs");
@@ -792,6 +818,20 @@ mod tests {
         assert_eq!(failed_word(&TranscribeError::Timeout, true), NOT_REACHED);
     }
 
+    /// Words appeared in WhatsApp with "Paste for me" off, because "Type for me" was a second switch.
+    #[test]
+    fn a_mac_has_one_choice_for_what_happens_when_you_finish() {
+        let mut s = crate::store::Settings::default();
+        for want in [Finish::Type, Finish::Paste, Finish::Copy, Finish::Paste, Finish::Type, Finish::Copy] {
+            want.choose(&mut s);
+            assert!(!(s.type_for_me && s.paste_for_me == Some(true)));
+            assert_eq!(Finish::now(s.type_for_me, pastes_for_user(true, s.paste_for_me, || true)), want, "whatever macOS allows");
+        }
+        assert!(finish_text(Finish::Copy, Typing::On, true, "").contains("Nothing is put in for you"));
+        // Where it can't type, it copies: it never falls back to pasting.
+        assert_eq!(Finish::now(true, true), Finish::Type);
+    }
+
     /// "Type for me" says plainly when an app has to be reopened, and what is left to set up.
     #[test]
     fn typing_falls_back_with_the_right_words() {
@@ -806,10 +846,8 @@ mod tests {
         assert_eq!(copied(Some("VS Code")).detail.unwrap(), "To let Voxa type in VS Code, quit it and open it again");
         assert_eq!((copied(None).title.as_str(), copied(None).detail), ("Copied, press Cmd+V", None));
 
-        assert!(typing_setting_text(false, Typing::Off).contains("doesn't see what you type"));
-        assert!(paste_setting_text(false, false, "Accessibility", true).contains("where Voxa can't type"));
-        assert!(typing_setting_text(true, Typing::Off).contains("One step left"));
-        assert!(!typing_setting_text(true, Typing::On).contains("One step left"));
+        assert!(finish_text(Finish::Type, Typing::Off, false, "").contains("One step left"));
+        assert!(!finish_text(Finish::Type, Typing::On, false, "").contains("One step left"));
 
         let mut f = Flow::new(voxa_core::Readiness { session: Session::Valid, network: voxa_core::Network::Up, mic: Mic::Granted });
         f.handle(voxa_core::Event::Hotkey { target: voxa_core::Target { app: "Notes".into(), window: 1 } });

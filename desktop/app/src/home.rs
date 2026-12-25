@@ -2136,28 +2136,36 @@ impl Home {
         // macOS: pasting needs a permission with a frightening name, so it is a choice, explained here.
         let mac = cfg!(target_os = "macos");
         let allowed = !mac || crate::os::accessibility_trusted();
-        let pastes = crate::rules::pastes_for_user(mac, s.paste_for_me, || allowed);
-        if crate::os::can_type() {
-            let typing = self.voxa.read(cx).typing;
-            let on = s.type_for_me;
-            out.push(
-                card()
-                    .mb(px(3.))
-                    .child(icon(I_KEYBOARD, 18.).w(px(20.)))
-                    .child(row_text("Type for me", crate::rules::typing_setting_text(on, typing).into()))
-                    .children((on && typing != crate::rules::Typing::On).then(|| wbtn("typing-access", "Open settings", false).on_click(|_, _, _| crate::os::open_keyboard_settings())))
-                    .child(toggle("type-for-me", on).on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.voxa.update(cx, |v, cx| v.update_settings(|s| s.type_for_me = !on, cx)))))
-                    .into_any_element(),
-            );
-        }
+        let finish = crate::rules::Finish::now(s.type_for_me, crate::rules::pastes_for_user(mac, s.paste_for_me, || allowed));
+        let pastes = finish == crate::rules::Finish::Paste;
         if mac {
+            use crate::rules::{Finish, Typing};
+            let typing = self.voxa.read(cx).typing;
+            let mut ways = div().flex().flex_none().gap(px(6.));
+            for (i, way) in [Finish::Copy, Finish::Type, Finish::Paste].into_iter().enumerate() {
+                if way == Finish::Type && !crate::os::can_type() {
+                    continue;
+                }
+                ways = ways.child(self.chip(SharedString::from(format!("finish-{i}")), way.label(), finish == way, cx.listener(move |this, _: &ClickEvent, _, cx| {
+                    this.voxa.update(cx, |v, cx| v.update_settings(|s| way.choose(s), cx));
+                })));
+            }
             out.push(
                 card()
                     .mb(px(3.))
                     .child(icon(I_SEND, 18.).w(px(20.)))
-                    .child(row_text("Paste for me", crate::rules::paste_setting_text(pastes, allowed, crate::os::paste_access_page(), s.type_for_me)))
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w(px(0.))
+                            .flex()
+                            .flex_col()
+                            .gap(px(10.))
+                            .child(row_text("When you finish", crate::rules::finish_text(finish, typing, allowed, crate::os::paste_access_page())))
+                            .child(ways),
+                    )
+                    .children((finish == Finish::Type && typing != Typing::On).then(|| wbtn("typing-access", "Open settings", false).on_click(|_, _, _| crate::os::open_keyboard_settings())))
                     .children((pastes && !allowed).then(|| wbtn("paste-access", "Open settings", false).on_click(|_, _, _| crate::os::ask_to_paste())))
-                    .child(toggle("paste-for-me", pastes).on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.voxa.update(cx, |v, cx| v.update_settings(|s| s.paste_for_me = Some(!pastes), cx)))))
                     .into_any_element(),
             );
         }
