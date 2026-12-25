@@ -32,9 +32,8 @@ Always the newest version: [Windows](https://github.com/blackscythe123/voxa/rele
   cursor is, so there is no Cmd+V to press. It adds itself as an
   [input method](desktop/macos/input-method/main.m), the way Mac keyboards for other languages work,
   next to the keyboard you use. macOS may ask you to add it the first time. It needs no permission
-  to control your Mac, doesn't see what you type and leaves your clipboard alone. Apps that were
-  already open may need to be quit and opened again once. Turn it off before you delete Voxa, and it
-  removes itself.
+  to control your Mac, doesn't see what you type and leaves your clipboard alone. Turn it off
+  before you delete Voxa, and it removes itself.
 - **Android:** not sure which file? Take the universal one, it works on any phone. Open the APK
   on the phone; Android asks you to allow "Install unknown apps" for the app you opened it from
   (Files, Chrome, Drive or WhatsApp), and Play Protect may ask to scan it, which is fine. Send it as

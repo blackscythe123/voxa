@@ -259,7 +259,7 @@ impl NotTyped {
 pub fn typing_setting_text(on: bool, state: Typing) -> &'static str {
     match (on, state) {
         (false, _) => "Off: your words are copied, and you press Cmd+V. Turn it on and Voxa puts them where your cursor is when you finish. The first time, macOS may ask you to add Voxa as a keyboard.",
-        (true, Typing::On) => "When you finish, Voxa puts your words where your cursor is. If an app that was already open doesn't get them, quit it and open it again once.",
+        (true, Typing::On) => "When you finish, Voxa puts your words where your cursor is. If one app doesn't get them, quit that app and open it again.",
         (true, _) => "One step left: turn on Voxa in Keyboard settings, under input sources. Until then your words are copied.",
     }
 }
@@ -276,7 +276,7 @@ pub fn copied_text(state: &State, copied: Option<&Copied>, delivers: bool) -> Op
     match state {
         State::Delivered { job } => copied.filter(|c| c.job == *job).map(|c| StripText {
             title: "Copied, press Cmd+V".into(),
-            detail: c.reopen.as_ref().map(|app| format!("To let Voxa type in {app}, quit it and open it again")),
+            detail: c.reopen.as_ref().map(|app| format!("Voxa can't type in {app} yet. Quit {app} and open it again")),
             action: None,
             dismissable: false,
         }),
@@ -716,7 +716,7 @@ mod tests {
 
         let state = State::Delivered { job: JobId(1) };
         let copied = |reopen: Option<&str>| copied_text(&state, Some(&Copied { job: JobId(1), reopen: reopen.map(Into::into) }), true).unwrap();
-        assert_eq!(copied(Some("VS Code")).detail.unwrap(), "To let Voxa type in VS Code, quit it and open it again");
+        assert_eq!(copied(Some("VS Code")).detail.unwrap(), "Voxa can't type in VS Code yet. Quit VS Code and open it again");
         assert_eq!((copied(None).title.as_str(), copied(None).detail), ("Copied, press Cmd+V", None));
 
         assert!(typing_setting_text(false, Typing::On).contains("your words are copied"));

@@ -412,7 +412,7 @@ pub use crate::mac_typing::{can_type, open_keyboard_settings, typing_off, typing
 
 /// "Type for me": put the text at the cursor of the app in front.
 pub fn type_text(text: &str) -> Result<(), crate::rules::NotTyped> {
-    crate::mac_typing::type_into(&bundle_id(foreground()), text)
+    crate::mac_typing::type_or_reconnect(&bundle_id(foreground()), text)
 }
 
 // ── which site, which agent ──────────────────────────────────────────────

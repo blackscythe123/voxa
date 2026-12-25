@@ -10,8 +10,9 @@ use std::os::fd::AsRawFd;
 use std::os::unix::ffi::OsStrExt;
 use std::os::unix::net::UnixStream;
 use std::path::{Path, PathBuf};
-use std::sync::OnceLock;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::Sender;
+use std::sync::{Mutex, OnceLock};
 use std::time::Duration;
 
 use cocoa::base::id;
@@ -177,8 +178,15 @@ fn install() -> Result<bool, String> {
 enum Job {
     On { ask: bool },
     Check,
+    /// Tells the sender when it is done.
+    Reconnect(Sender<()>),
     Off,
 }
+
+/// The input method was (re)started: apps that are already open don't know it yet.
+static STARTED: AtomicBool = AtomicBool::new(false);
+/// Apps a dictation already reconnected for since then: one that never connects costs the wait once.
+static TRIED: Mutex<Vec<String>> = Mutex::new(Vec::new());
 
 /// Setting it up runs on a thread of its own, one thing at a time and in order.
 fn worker() -> &'static Sender<Job> {
@@ -191,6 +199,10 @@ fn worker() -> &'static Sender<Job> {
                 match job {
                     Job::On { ask } => turn_on(ask),
                     Job::Check => check(&mut tries),
+                    Job::Reconnect(done) => {
+                        reconnect();
+                        let _ = done.send(());
+                    }
                     Job::Off => turn_off(),
                 }
             }
@@ -215,6 +227,9 @@ pub fn typing_runs() -> bool {
     let runs = running();
     if !runs {
         let _ = worker().send(Job::Check);
+    } else if STARTED.swap(false, Ordering::Relaxed) {
+        TRIED.lock().unwrap().clear();
+        let _ = worker().send(Job::Reconnect(std::sync::mpsc::channel().0));
     }
     runs
 }
@@ -224,7 +239,10 @@ fn turn_on(ask: bool) {
         return;
     }
     match install() {
-        Ok(true) => log("input method: installed"),
+        Ok(true) => {
+            STARTED.store(true, Ordering::Relaxed);
+            log("input method: installed")
+        }
         Ok(false) => {}
         Err(e) => return log(&format!("FAIL installing the input method: {e}")),
     }
@@ -245,15 +263,68 @@ fn check(tries: &mut u32) {
         Typing::On => {
             if *tries % 5 == 0 {
                 if let Some(at) = installed() {
+                    STARTED.store(true, Ordering::Relaxed);
                     let done = std::process::Command::new("/usr/bin/open").arg("-g").arg(&at).status();
                     log(&format!("input method: opened ({:?})", done.map(|s| s.success())));
                 }
             }
             *tries += 1;
         }
-        Typing::Ready => log(&format!("input method: selected (now {:?})", set_up("select", None))),
+        Typing::Ready => {
+            STARTED.store(true, Ordering::Relaxed);
+            log(&format!("input method: selected (now {:?})", set_up("select", None)));
+        }
         Typing::Off | Typing::Unavailable => {}
     }
+}
+
+/// Make the apps that are already open connect to the running input method. An app looks for it
+/// only when macOS's list changes, so it is taken off the list and put back: macOS remembers that
+/// the user allowed it and doesn't ask again. Without this every open app had to be reopened after
+/// "Type for me" was turned on, and after each update.
+fn reconnect() {
+    if typing_state() != Typing::On {
+        return;
+    }
+    set_up("remove", None);
+    std::thread::sleep(Duration::from_millis(300));
+    set_up("enable", None);
+    let mut now = Typing::Off;
+    for _ in 0..10 {
+        std::thread::sleep(Duration::from_millis(200));
+        now = set_up("select", None);
+        if now == Typing::On {
+            break;
+        }
+    }
+    log(&format!("input method: open apps reconnected (now {now:?})"));
+}
+
+/// Hand the text to the app in front. One that hasn't connected yet is reconnected and asked again,
+/// once: nothing was typed by the first try.
+pub fn type_or_reconnect(app: &str, text: &str) -> Result<(), NotTyped> {
+    let first = type_into(app, text);
+    if first != Err(NotTyped::AppNotConnected) {
+        return first;
+    }
+    {
+        let mut tried = TRIED.lock().unwrap();
+        if tried.iter().any(|t| t == app) {
+            return first;
+        }
+        tried.push(app.to_string());
+    }
+    let (tx, rx) = std::sync::mpsc::channel();
+    let _ = worker().send(Job::Reconnect(tx));
+    let _ = rx.recv_timeout(Duration::from_secs(3));
+    for _ in 0..6 {
+        std::thread::sleep(Duration::from_millis(150));
+        let again = type_into(app, text);
+        if again != Err(NotTyped::AppNotConnected) {
+            return again;
+        }
+    }
+    first
 }
 
 fn turn_off() {
@@ -332,7 +403,7 @@ fn socket_path() -> Option<PathBuf> {
 }
 
 /// Type `text` at the cursor of the app `bundle`, which is in front.
-pub fn type_into(bundle: &str, text: &str) -> Result<(), NotTyped> {
+fn type_into(bundle: &str, text: &str) -> Result<(), NotTyped> {
     let Some(mut s) = socket_path().and_then(|p| UnixStream::connect(p).ok()) else { return Err(NotTyped::Off) };
     let limit = Some(Duration::from_secs(2));
     if s.set_read_timeout(limit).is_err() || s.set_write_timeout(limit).is_err() || !is_input_method(&s) {
@@ -392,6 +463,26 @@ mod tests {
     fn macos_is_always_asked_from_a_new_process() {
         let me = include_str!("mac_typing.rs");
         assert!(!me[..me.find("mod tests").unwrap()].contains("TIS"));
+    }
+
+    /// Apps that were already open never connected after "Type for me" was turned on, so every one of
+    /// them had to be reopened: they are reconnected whenever the input method starts, and once more
+    /// when a dictation finds one that isn't.
+    #[test]
+    fn open_apps_are_reconnected_when_it_starts() {
+        let me = include_str!("mac_typing.rs").replace("\r\n", "\n");
+        let body = |name: &str| {
+            let at = &me[me.find(&format!("\n{name}(")).unwrap() + 1..];
+            at[..at.find("\n}\n").unwrap()].to_string()
+        };
+        for f in ["fn turn_on", "fn check"] {
+            assert!(body(f).contains("STARTED.store(true"), "{f} starts it without saying so");
+        }
+        assert!(body("pub fn typing_runs").contains("Job::Reconnect"));
+        assert!(body("pub fn type_or_reconnect").contains("Job::Reconnect"));
+        // Only what the user has turned on is turned on again.
+        let r = body("fn reconnect");
+        assert!(r.find("if typing_state() != Typing::On {").unwrap() < r.find("\"remove\"").unwrap());
     }
 
     /// The dictation is never logged, by either side.
