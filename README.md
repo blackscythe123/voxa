@@ -33,8 +33,9 @@ Always the newest version: [Windows](https://github.com/blackscythe123/voxa/rele
   [input method](desktop/macos/input-method/main.m), the way Mac keyboards for other languages work,
   next to the keyboard you use. macOS asks you to allow it, with a warning that
   mentions card numbers: that is Apple's standard text for any added keyboard. It needs no permission
-  to control your Mac, doesn't see what you type and leaves your clipboard alone. Turn it off
-  before you delete Voxa, and it removes itself.
+  to control your Mac, and doesn't see what you type. Your words are also copied, so you can paste
+  them again; turn off **Keep on the clipboard** to leave your clipboard alone. Turn off "Type for
+  me" before you delete Voxa, and it removes itself.
 - **Android:** not sure which file? Take the universal one, it works on any phone. Open the APK
   on the phone; Android asks you to allow "Install unknown apps" for the app you opened it from
   (Files, Chrome, Drive or WhatsApp), and Play Protect may ask to scan it, which is fine. Send it as

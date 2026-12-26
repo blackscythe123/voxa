@@ -1288,6 +1288,9 @@ impl Voxa {
             let reopen = match os::type_text(text) {
                 Ok(()) => {
                     os::log(&format!("typed into {}", os::describe(os::foreground())));
+                    if self.settings.keep_on_clipboard && !os::copy_text(text) {
+                        os::log("FAIL could not write the clipboard");
+                    }
                     (self.copied, self.typed) = (None, Some(job));
                     return Delivery::Pasted;
                 }

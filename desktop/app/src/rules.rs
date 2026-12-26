@@ -255,6 +255,16 @@ impl NotTyped {
     }
 }
 
+/// Settings, under "Keep on the clipboard".
+pub fn keep_setting_text(on: bool, mac: bool) -> &'static str {
+    match (on, mac) {
+        (true, false) => "After pasting, your words stay copied: press Ctrl+V to paste them again anywhere.",
+        (false, false) => "After pasting, Voxa puts back whatever you had copied before.",
+        (true, true) => "After typing, your words are copied too: press Cmd+V to paste them again anywhere.",
+        (false, true) => "After typing, whatever you had copied before stays copied.",
+    }
+}
+
 /// Settings, under "Type for me".
 pub fn typing_setting_text(on: bool, state: Typing) -> &'static str {
     match (on, state) {
@@ -722,6 +732,12 @@ mod tests {
         assert!(copied_text(&State::Delivered { job: JobId(2) }, Some(&Copied { job: JobId(1), reopen: None }), true).is_none());
 
         assert!(typing_setting_text(false, Typing::On).contains("your words are copied"));
+        // Typed words can be pasted again, unless the user keeps the clipboard for themselves.
+        assert!(keep_setting_text(true, true).contains("Cmd+V") && keep_setting_text(true, false).contains("Ctrl+V"));
+        assert!(keep_setting_text(false, true).contains("stays copied"));
+        let main = include_str!("main.rs");
+        let typed = &main[main.find("match os::type_text(text)").unwrap()..];
+        assert!(typed[..typed.find("Err(why)").unwrap()].contains("if self.settings.keep_on_clipboard && !os::copy_text(text)"));
         assert!(typing_setting_text(true, Typing::Off).contains("One step left"));
         // Keyboard settings doesn't list Voxa, so never send people there: the button asks again.
         assert!(!typing_setting_text(true, Typing::Off).contains("settings"));

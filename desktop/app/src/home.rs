@@ -2127,15 +2127,15 @@ impl Home {
                     .into_any_element(),
             );
         }
-        // Voxa never pastes on a Mac.
-        if !cfg!(target_os = "macos") {
+        // Voxa never pastes on a Mac: there it is about the words "Type for me" typed.
+        if !cfg!(target_os = "macos") || (crate::os::can_type() && s.type_for_me) {
             out.push(
                 card()
                     .mb(px(3.))
                     .child(icon(I_COPY, 18.).w(px(20.)))
                     .child(row_text(
                         "Keep on the clipboard",
-                        if s.keep_on_clipboard { "After pasting, your words stay copied: press Ctrl+V to paste them again anywhere.".to_string() } else { "After pasting, Voxa puts back whatever you had copied before.".to_string() },
+                        crate::rules::keep_setting_text(s.keep_on_clipboard, cfg!(target_os = "macos")).into(),
                     ))
                     .child(toggle("keep-clipboard", s.keep_on_clipboard).on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.voxa.update(cx, |v, cx| v.update_settings(|s| s.keep_on_clipboard = !s.keep_on_clipboard, cx)))))
                     .into_any_element(),
