@@ -19,11 +19,31 @@ pub use crate::common::*;
 /// Process id (front app) or NSView pointer (GPUI window), carried as a pointer.
 pub type HWND = *mut c_void;
 
+/// macOS has no Segoe Fluent Icons (and its licence forbids bundling it): Microsoft's MIT licensed
+/// Fluent UI System Icons, at the same code points (tools/icons/make_mac_font.py).
+pub const ICON_FONT: &str = "Voxa Icons";
+/// The text font: GPUI's name for the system font (San Francisco). "Segoe UI" fell back to
+/// Helvetica, without its bold weights.
+pub const UI_FONT: &str = ".SystemUIFont";
+/// Fraunces (the "voxa" wordmark), by the family name Core Text gives the bundled file.
+pub const BRAND_FONT: &str = "Fraunces";
+/// The width of the strip's (transparent) window: at 760 the paused strip filled it, and a longer
+/// app name cut off both ends.
+pub const STRIP_WIDTH: f32 = 920.;
+/// The Voxa window's smallest size: any narrower and rows squeeze their text to a few letters.
+pub const WINDOW_MIN: (f32, f32) = (960., 520.);
+pub static ICON_FONT_FILE: &[u8] = include_bytes!("../assets/voxa-icons-mac.ttf");
+
 pub const START_AT_LOGIN: &str = "Open at login";
 pub const START_AT_LOGIN_LONG: &str = "Open Voxa when I log in";
 pub const START_AT_LOGIN_SUB: &str = "Opens quietly in the menu bar when you log in";
 pub const MIC_MISSING_HINT: &str = "Plug one in, or choose the built-in one in System Settings, Sound.";
 pub const MIC_DENIED_HINT: &str = "Allow Voxa to use the microphone in System Settings, Privacy and Security.";
+/// History, under a dictation that wasn't pasted: another app was in front, or macOS doesn't allow
+/// Voxa to paste yet.
+pub const NOT_PASTED_NOTE: &str = "Voxa couldn't paste it, so it's kept here. Copy it, or paste it where you need it.";
+/// The status of a finished dictation: pasted, or copied for the user to paste.
+pub const DONE_LABEL: &str = "Done";
 pub const SHORTCUT_RULE: &str = "Use Control or Option with a letter, number, Space or F-key";
 
 fn pid(h: HWND) -> i32 {
@@ -185,6 +205,63 @@ fn ns_window(view: HWND) -> id {
     unsafe { msg_send![view as id, window] }
 }
 
+/// Run `f` on the window from the main loop, after GPUI's current update has ended. AppKit answers
+/// ordering a window or setting its appearance at once, by calling GPUI's view (draw, appearance
+/// changed) inside the call: made from inside an update, GPUI finds its state still borrowed and
+/// logs "RefCell already borrowed". Calls run in the order they were queued.
+fn on_window_later(view: HWND, f: impl FnOnce(id) + 'static) {
+    #[link(name = "System", kind = "dylib")]
+    unsafe extern "C" {
+        static _dispatch_main_q: c_void;
+        fn dispatch_async_f(queue: *const c_void, context: *mut c_void, work: extern "C" fn(*mut c_void));
+    }
+    struct Job {
+        window: id,
+        f: Box<dyn FnOnce(id)>,
+    }
+    extern "C" fn run(job: *mut c_void) {
+        unsafe {
+            let job = Box::from_raw(job as *mut Job);
+            (job.f)(job.window);
+            let _: () = msg_send![job.window, release];
+        }
+    }
+    let w = ns_window(view);
+    if w.is_null() {
+        return;
+    }
+    unsafe {
+        // Kept alive until the call runs, even if the window closes first.
+        let _: id = msg_send![w, retain];
+        let job = Box::new(Job { window: w, f: Box::new(f) });
+        dispatch_async_f(&raw const _dispatch_main_q, Box::into_raw(job) as *mut c_void, run);
+    }
+}
+
+/// The strip never has the keyboard. GPUI lets every window become key, so a click on Stop or Paste
+/// took the keyboard from the app in front (which stayed in front), and the Cmd+V that followed
+/// went to the strip itself. Its buttons work without it: GPUI's view accepts the first click.
+fn never_take_keys(w: id) {
+    use objc::runtime::{BOOL, Class, Imp, Sel};
+    #[link(name = "objc", kind = "dylib")]
+    unsafe extern "C" {
+        fn class_replaceMethod(class: *mut Class, name: Sel, imp: Imp, types: *const std::os::raw::c_char) -> Option<Imp>;
+    }
+    extern "C" fn no(_: &objc::runtime::Object, _: Sel) -> BOOL {
+        NO
+    }
+    unsafe {
+        // GPUI's panel class: in this process the strip is its only window.
+        let class = objc::runtime::object_getClass(w) as *mut Class;
+        let imp: Imp = std::mem::transmute(no as extern "C" fn(_, _) -> _);
+        class_replaceMethod(class, sel!(canBecomeKeyWindow), imp, c"c@:".as_ptr());
+        let can: BOOL = msg_send![w, canBecomeKeyWindow];
+        if can != NO {
+            log("FAIL the strip can still take the keyboard");
+        }
+    }
+}
+
 /// GPUI already makes the strip a non-activating panel above other windows. Also show it on every
 /// Space and over full-screen apps, and keep it when Voxa isn't the active app.
 pub fn make_overlay(view: HWND) {
@@ -198,6 +275,7 @@ pub fn make_overlay(view: HWND) {
         let _: () = msg_send![w, setCollectionBehavior: behavior];
         let _: () = msg_send![w, setHidesOnDeactivate: NO];
     }
+    never_take_keys(w);
     log("overlay set to show on every Space");
 }
 
@@ -223,18 +301,16 @@ pub fn strip_state() -> String {
 
 pub fn strip_visible(show: bool) {
     let view = STRIP.load(std::sync::atomic::Ordering::Relaxed) as HWND;
-    let w = ns_window(view);
-    if w.is_null() {
-        return;
-    }
-    unsafe {
-        if show {
-            let _: () = msg_send![w, orderFrontRegardless];
-        } else {
-            let _: () = msg_send![w, orderOut: nil];
+    on_window_later(view, move |w| {
+        unsafe {
+            if show {
+                let _: () = msg_send![w, orderFrontRegardless];
+            } else {
+                let _: () = msg_send![w, orderOut: nil];
+            }
         }
-    }
-    log(&format!("strip {}", if show { "shown" } else { "hidden" }));
+        log(&format!("strip {}", if show { "shown" } else { "hidden" }));
+    });
 }
 
 /// The title bar follows the window's appearance (see `window_follows`); nothing to colour here.
@@ -243,11 +319,7 @@ pub fn window_caption(_view: HWND, _dark: bool, _caption: u32, _text: u32) {}
 /// "Use system setting": the window follows macOS (appearance nil). Light or Dark: the window is
 /// held in Aqua or DarkAqua, so its title bar matches Voxa's palette.
 pub fn window_follows(view: HWND, system: bool, dark: bool) {
-    let w = ns_window(view);
-    if w.is_null() {
-        return;
-    }
-    unsafe {
+    on_window_later(view, move |w| unsafe {
         let look: id = if system {
             nil
         } else {
@@ -255,18 +327,44 @@ pub fn window_follows(view: HWND, system: bool, dark: bool) {
             msg_send![class!(NSAppearance), appearanceNamed: name]
         };
         let _: () = msg_send![w, setAppearance: look];
-    }
+    });
 }
 
 pub fn bring_to_front(view: HWND) {
-    unsafe {
+    on_window_later(view, |w| unsafe {
         let ns_app: id = msg_send![class!(NSApplication), sharedApplication];
         let _: () = msg_send![ns_app, activateIgnoringOtherApps: YES];
-        let w = ns_window(view);
-        if !w.is_null() {
-            let _: () = msg_send![w, makeKeyAndOrderFront: nil];
+        let _: () = msg_send![w, makeKeyAndOrderFront: nil];
+    });
+}
+
+/// The tray process: menu bar only, never in the Dock or app switcher. Called once GPUI has
+/// started, because GPUI makes every app Regular at launch, whatever Info.plist's LSUIElement says.
+pub fn stay_out_of_dock() {
+    unsafe {
+        let ns_app: id = msg_send![class!(NSApplication), sharedApplication];
+        let ok: bool = msg_send![ns_app, setActivationPolicy: 1i64]; // Accessory
+        if !ok {
+            log("FAIL the tray process could not leave the Dock");
         }
     }
+}
+
+/// Voxa opened again from Finder, Launchpad or the Dock while it runs: macOS tells the running
+/// process instead of starting another, so it asks for the window the way a second launch does.
+pub fn watch_reopen(app: &gpui::Application) {
+    app.on_reopen(|_| OPEN_REQUESTED.store(true, std::sync::atomic::Ordering::Relaxed));
+}
+
+/// macOS keeps an app running after its last window closes: end the window process, or it stays
+/// in the Dock and the next "Open Voxa" finds a process with no window.
+pub fn quit_with_window(cx: &gpui::App) {
+    cx.on_window_closed(|cx| {
+        if cx.windows().is_empty() {
+            cx.quit();
+        }
+    })
+    .detach();
 }
 
 /// The window process shows in the Dock and app switcher while open; the tray process doesn't.
@@ -279,14 +377,6 @@ pub fn show_in_dock() {
 
 // ── clipboard and paste ──────────────────────────────────────────────────
 
-fn pasteboard_text() -> Option<String> {
-    unsafe {
-        let pb: id = msg_send![class!(NSPasteboard), generalPasteboard];
-        let s: id = msg_send![pb, stringForType: ns("public.utf8-plain-text")];
-        if s.is_null() { None } else { Some(rust(s)) }
-    }
-}
-
 fn set_pasteboard_text(text: Option<&str>) -> bool {
     unsafe {
         let pb: id = msg_send![class!(NSPasteboard), generalPasteboard];
@@ -298,70 +388,10 @@ fn set_pasteboard_text(text: Option<&str>) -> bool {
     }
 }
 
-/// How many kinds of data the pasteboard holds, and its change count.
-fn pasteboard_state() -> (usize, i64) {
-    unsafe {
-        let pb: id = msg_send![class!(NSPasteboard), generalPasteboard];
-        let types: id = msg_send![pb, types];
-        let n: usize = if types.is_null() { 0 } else { msg_send![types, count] };
-        let count: i64 = msg_send![pb, changeCount];
-        (n, count)
-    }
-}
-
-/// Tell clipboard managers (nspasteboard.org) not to keep what Voxa put there only to paste.
-fn mark_transient() {
-    unsafe {
-        let pb: id = msg_send![class!(NSPasteboard), generalPasteboard];
-        let _: bool = msg_send![pb, setString: ns("") forType: ns("org.nspasteboard.TransientType")];
-    }
-}
-
-/// Paste `text` into the app in front with Cmd+V. With `keep`, the text stays on the clipboard;
-/// without, the user's previous clipboard text is put back, unless it held more than text (an
-/// image, files: left as the dictation rather than wiped) or something new was copied meanwhile.
-pub fn paste_here(text: &str, keep: bool) -> crate::rules::PasteResult {
-    use core_graphics::event::{CGEvent, CGEventFlags, CGEventTapLocation};
-    use core_graphics::event_source::{CGEventSource, CGEventSourceStateID};
-    let pool = unsafe { NSAutoreleasePool::new(nil) };
-    let before = pasteboard_text();
-    let (kinds, _) = pasteboard_state();
-    // Text comes as a couple of kinds (plain, UTF-8); more means an image, files or rich text.
-    let restorable = before.is_some() && kinds <= 3 || kinds == 0;
-    if !set_pasteboard_text(Some(text)) {
-        log("FAIL could not write the clipboard");
-        return crate::rules::PasteResult::Failed;
-    }
-    if !keep {
-        mark_transient();
-    }
-    let (_, ours) = pasteboard_state();
-    let sent = (|| {
-        let src = CGEventSource::new(CGEventSourceStateID::HIDSystemState).ok()?;
-        const V: u16 = 9; // kVK_ANSI_V
-        let down = CGEvent::new_keyboard_event(src.clone(), V, true).ok()?;
-        down.set_flags(CGEventFlags::CGEventFlagCommand);
-        let up = CGEvent::new_keyboard_event(src, V, false).ok()?;
-        up.set_flags(CGEventFlags::CGEventFlagCommand);
-        down.post(CGEventTapLocation::HID);
-        up.post(CGEventTapLocation::HID);
-        Some(())
-    })()
-    .is_some();
-    log(&format!("sent Cmd+V ({sent}) to {}", describe(foreground())));
-    if !keep && restorable {
-        std::thread::sleep(Duration::from_millis(250));
-        if pasteboard_state().1 == ours {
-            let restored = set_pasteboard_text(before.as_deref());
-            log(&format!("clipboard restored={restored}"));
-        } else {
-            log("clipboard changed meanwhile: left as it is");
-        }
-    }
-    unsafe {
-        let _: () = msg_send![pool, drain];
-    }
-    if sent { crate::rules::PasteResult::Pasted } else { crate::rules::PasteResult::Failed }
+/// Voxa never presses keys for the user on a Mac: macOS wants a permission to control every app for
+/// that. The words are typed by the input method (mac_typing.rs) or copied.
+pub fn paste_here(_text: &str, _keep: bool) -> crate::rules::PasteResult {
+    crate::rules::PasteResult::Failed
 }
 
 /// macOS has no command signal yet: the commands folder is read on the slower fallback tick.
@@ -371,19 +401,18 @@ pub fn commands_signalled() -> bool {
     false
 }
 
-/// Pasting into other apps needs the Accessibility permission. Asks for it (once) if missing.
-pub fn can_paste() -> bool {
-    use core_foundation::base::TCFType;
-    use core_foundation::boolean::CFBoolean;
-    use core_foundation::dictionary::{CFDictionary, CFDictionaryRef};
-    use core_foundation::string::CFString;
-    #[link(name = "ApplicationServices", kind = "framework")]
-    unsafe extern "C" {
-        fn AXIsProcessTrustedWithOptions(options: CFDictionaryRef) -> bool;
-    }
-    let key = CFString::new("AXTrustedCheckOptionPrompt");
-    let dict = CFDictionary::from_CFType_pairs(&[(key.as_CFType(), CFBoolean::true_value().as_CFType())]);
-    unsafe { AXIsProcessTrustedWithOptions(dict.as_concrete_TypeRef()) }
+// ── a finished dictation ─────────────────────────────────────────────────
+
+/// Put the text on the clipboard for the user to paste.
+pub fn copy_text(text: &str) -> bool {
+    set_pasteboard_text(Some(text))
+}
+
+pub use crate::mac_typing::{can_type, typing_off, typing_on, typing_runs, typing_state};
+
+/// "Type for me": put the text at the cursor of the app in front.
+pub fn type_text(text: &str) -> Result<(), crate::rules::NotTyped> {
+    crate::mac_typing::type_or_reconnect(&bundle_id(foreground()), text)
 }
 
 // ── which site, which agent ──────────────────────────────────────────────
@@ -584,30 +613,6 @@ pub fn process_running(_exe: &str) -> bool {
 
 pub fn spawn_detached(_program: &std::path::Path, _args: &[String]) -> std::io::Result<()> {
     Err(std::io::Error::new(std::io::ErrorKind::Unsupported, "macOS updates are installed by the user"))
-}
-
-/// Whether Voxa has the Accessibility grant, without asking for it.
-pub fn accessibility_trusted() -> bool {
-    #[link(name = "ApplicationServices", kind = "framework")]
-    unsafe extern "C" {
-        fn AXIsProcessTrusted() -> bool;
-    }
-    unsafe { AXIsProcessTrusted() }
-}
-
-/// The running app's designated requirement ("designated => ..."), read with codesign. None
-/// when not running from a signed bundle.
-pub fn designated_requirement() -> Option<String> {
-    let exe = std::env::current_exe().ok()?;
-    // .../Voxa.app/Contents/MacOS/Voxa -> .../Voxa.app
-    let app = exe.parent()?.parent()?.parent()?.to_path_buf();
-    let out = std::process::Command::new("/usr/bin/codesign").arg("-d").arg("-r-").arg(&app).output().ok()?;
-    let text = format!("{}{}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr));
-    text.lines().find(|l| l.starts_with("designated =>")).map(|l| l.trim().to_string())
-}
-
-pub fn open_accessibility_settings() {
-    open(std::ffi::OsStr::new("x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility"));
 }
 
 pub fn open_mic_privacy() {

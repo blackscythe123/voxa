@@ -24,7 +24,7 @@ Commands that change the repo (`cargo`, `python tools/lint/run.py`, `git`) run i
 | K1 (Ed25519) | The update feeds `desktop.json` and `android.json` | Nothing (CI has it as the Environment `release` secret `VOXA_UPDATE_KEY`) | `voxa-update-k1.pem` | Rotate to K2 (below) |
 | K2 (Ed25519) | Nothing, until K1 is lost | Nothing. Never in CI | `voxa-update-k2.pem` | Generate a new pair in the next release while K1 still works |
 | Android release keystore | Every APK from 1.0.0 on | Optional: `voxa-release.jks`, only for the local fallback `android/release.ps1` (CI has it as the Environment `release` secrets `ANDROID_RELEASE_*`, step 6) | `voxa-release.jks` and its password | Every Android user must uninstall and lose History. **Never lose it, never regenerate it** |
-| macOS "Voxa Code Signing" certificate | The macOS app, so Accessibility access survives updates | Nothing (CI has `MAC_SIGN_P12`, `MAC_SIGN_P12_PASSWORD`) | `.p12`, `.key`, `.crt` and the password | Every Mac user must allow Accessibility again. Never regenerate it |
+| macOS "Voxa Code Signing" certificate | The macOS app, so the microphone permission survives updates | Nothing (CI has `MAC_SIGN_P12`, `MAC_SIGN_P12_PASSWORD`) | `.p12`, `.key`, `.crt` and the password | Every Mac user must allow the microphone again. Never regenerate it |
 
 After each step, delete the loose `.pem`, `.b64` and `.key` files from `~/voxa-keys`: at most
 `voxa-release.jks` stays on the build PC, for the local fallback.
@@ -221,11 +221,11 @@ It lists one signer, whose SHA-256 is the one in `android/signing/release-cert.s
 
 ## 7. macOS: one stable self-signed certificate
 
-macOS ties the Accessibility grant to the app's designated requirement. Ad hoc signing changes it
-with every build, so every update drops the grant. A self-signed certificate that never changes
-keeps the requirement stable, so the grant survives updates. Expect exactly one re-grant, at the
-switch from ad hoc to this certificate. **Never regenerate this certificate**: a new one resets
-every Mac user's Accessibility grant. Back it up with the other keys.
+macOS ties the microphone permission to the app's designated requirement. Ad hoc signing changes it
+with every build, so every update would ask again. A self-signed certificate that never changes
+keeps the requirement stable, so the permission survives updates. Voxa and its input method ("Type
+for me") also use it to recognise each other. **Never regenerate this certificate**: a new one makes
+macOS ask every Mac user again. Back it up with the other keys.
 
 Create it once, in `~/voxa-keys`, in Git Bash:
 
@@ -255,9 +255,7 @@ CI (`desktop.yml`, the macos job on a tag) imports it and exports `VOXA_MAC_SIGN
 `desktop/macos/package.sh` signs with it (ad hoc when it is absent) and runs
 `desktop/macos/check-signature.sh`. After the first signed build, CI prints the designated
 requirement. Paste that line into `desktop/macos/designated-requirement.txt` and commit it: from
-then on the build fails if the requirement ever changes. The app shows "Voxa needs Accessibility
-access again after the update." only when the running app's requirement differs from the one
-recorded at the last start and access is really off.
+then on the build fails if the requirement ever changes.
 
 ## Which lints guard this
 

@@ -99,7 +99,7 @@ Tick each before friends get the build. Record results in `docs/verification/`.
 
 - [ ] 16. CI: the first tag run (both approvals, the feed, `fetch-check` through `release-assets.githubusercontent.com`); the first android-release tag run (both approvals; the APKs, the prerelease and the feed) and a `prebuilt` run from the tag ref (and refused from `main`); a 304 on the conditional GET.
 - [ ] 17. Kill-switch drill: `gh workflow run feed-pause.yml --ref v1.0.1 -f channel=desktop -f paused=true` (and android). Both platforms drop the staged file at the next check or at the last look before installing. Unpause with `-f paused=false`.
-- [ ] 18. macOS, while it stays in the README: install; Gatekeeper on macOS 15 (Privacy & Security, Open Anyway); microphone and Accessibility; paste; the "is out" bar; whether the Accessibility grant survives an update with the stable certificate.
+- [ ] 18. macOS, while it stays in the README: install; Gatekeeper on macOS 15 (Privacy & Security, Open Anyway); microphone; copying; "Type for me" in an app that was open before and one that was not; the "is out" bar; whether the microphone permission and "Type for me" survive an update with the stable certificate.
 
 ## E. Emergency stop (a bad release is out)
 

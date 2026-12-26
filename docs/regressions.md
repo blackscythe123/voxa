@@ -29,7 +29,7 @@ core/voxa-ffi/tests/android_source.rs, `fG` core/voxa-ffi/tests/greeting.rs, `fL
 core/voxa-ffi/src/lib.rs, `fN` core/voxa-ffi/src/notices.rs, `fNu` core/voxa-ffi/src/nudge.rs,
 `nR` core/voxa-nudge/tests/regressions.rs, `nRu` core/voxa-nudge/src/rules.rs, `nE`
 core/voxa-nudge/src/engine.rs, `nS` core/voxa-nudge/src/state.rs, `nM` core/voxa-nudge/src/messages.rs,
-`dM` desktop/app/src/main.rs, `dSR` desktop/app/src/strip_rules.rs, `dRu` desktop/app/src/rules.rs,
+`dM` desktop/app/src/main.rs, `dMt` desktop/app/src/mac_typing.rs, `dSR` desktop/app/src/strip_rules.rs, `dRu` desktop/app/src/rules.rs,
 `dSt` desktop/app/src/store.rs, `dU` desktop/app/src/uploads.rs, `dRec` desktop/app/src/recover.rs,
 `dW` desktop/app/src/win.rs, `dN` desktop/app/src/notify.rs, `dA` desktop/app/src/audio.rs, `dH`
 desktop/app/src/home.rs, `dT` desktop/app/src/tab.rs, `dTk` desktop/app/src/talk.rs, `dTh`
@@ -39,6 +39,31 @@ desktop/signin/src/main.rs, `aR` androidTest RegressionsTest.kt, `aC` androidTes
 tools/lint.
 
 ## Bugs
+
+### Desktop on macOS
+
+| Bug in plain words | Found | Fix | Guarding test or lint | Kind |
+|---|---|---|---|---|
+| Every icon in the window was an empty box on a Mac: Segoe Fluent Icons is not on macOS | 12-24 | 25d36bc | lint:icon-mac-font (the bundled Mac font draws every I_ icon), dM::the_mac_window_loads_its_own_icon_font | partly manual (looking at the pages) |
+| Text on a Mac was Helvetica with no bold weights, and the wordmark lost its typeface: "Segoe UI" and "Fraunces NonWonky" are Windows names. The smallest window squeezed text to a few letters a line (wider minimum on a Mac) | 12-24 | 9487e61 | dM::every_font_name_comes_from_the_platform_module | partly manual (looking at the pages) |
+| Two Voxa icons in the Dock on a Mac: GPUI makes every app Regular at launch, so LSUIElement was ignored; and the window process stayed after its window closed | 12-24 | 8da2e26 | dM::only_the_window_process_is_in_the_dock | partly manual (looking at the Dock) |
+| "RefCell already borrowed" in the log at every start on a Mac: showing the strip and setting the window's look called AppKit inside a GPUI update, and AppKit called GPUI straight back | 12-24 | 36848c5 | dM::mac_window_calls_wait_for_the_update_to_end | partly manual (reading the log) |
+| A paste on a Mac without the permission said "Pasted" and put the old clipboard back, so the words were gone from both. Voxa no longer presses Cmd+V on a Mac at all | 12-24 | 855cc9d, then REMOVED in 95adae9 | dRu::a_mac_never_needs_the_permission_to_control_it | automated |
+| On a Mac, "Pasted" with nothing pasted after a click on Stop or Paste: the click gave the strip the keyboard, so Cmd+V went to the strip | 12-24 | 7b65482 | dM::the_mac_strip_never_takes_the_keyboard | partly manual (a real click, then look in the app) |
+| The Mac asked at first start for a permission macOS describes as full control of the Mac. Now nothing asks for it or needs it: the words are typed by the input method, or copied | 12-24 | f5b02e1, then REMOVED in 95adae9 | dRu::a_mac_never_needs_the_permission_to_control_it | automated |
+| Esc in any app cancelled a recording on a Mac and nothing on the strip said so | 12-24 | 30253b1 | dRu::the_mac_strip_says_that_esc_cancels_only_while_it_does | automated |
+| The paused strip was cut off at both ends on a Mac when the app had a long name | 12-24 | cb8539a | dSR::a_strip_that_came_out_at_the_default_window_size_is_put_back_to_its_own | partly manual (looking at the strip) |
+| The ink line on a Mac went up and down in silence almost as much as with a voice: the mic hears a quiet room at about -37 dB, which the fixed scale draws as speech | 12-25 | 7b8ebe8 | dRu::a_mac_room_draws_a_flat_line_and_a_voice_does_not | partly manual (looking at the strip) |
+| ChatGPT sent back no text for a recording full of speech, and Voxa said "Didn't hear any speech. Check the microphone" with no way to send it again (fixed on a Mac) | 12-25 | 53483c2 | dRu::a_blank_reply_to_speech_is_a_response_error_that_can_be_sent_again | automated |
+| "Type for me" on a Mac stopped after its first check: a caller that hung up before the answer ended the input method (SIGPIPE), and after an update or a crash macOS did not start it again. Voxa now opens it | 12-25 | 8e0624f | dMt::the_input_method_logs_no_text_and_reads_no_keys, dMt::macos_is_always_asked_from_a_new_process | partly manual (update Voxa or end VoxaInput, then dictate) |
+| "Type for me" turned off and on again on a Mac never came back on: macOS gives a process one snapshot of its keyboards | 12-25 | 8e0624f | dMt::macos_is_always_asked_from_a_new_process | partly manual (turn it off and on, then dictate) |
+| "Type for me" on a Mac did not reach apps that were already open, also after turning it off and on, and the strip said "quit it", which read as Voxa | 12-26 | 90deeb6 | dMt::open_apps_are_reconnected_when_it_starts, dRu::typing_falls_back_with_the_right_words | partly manual (turn it off and on, then dictate into an app that stayed open) |
+| "Type for me" on a Mac, not allowed yet: "Open settings" led to a page that does not list Voxa. The button now asks macOS again, and Settings explains its warning | 12-26 | e4ee13c | dRu::typing_falls_back_with_the_right_words | partly manual (click Don't Allow, then Ask again) |
+| "Ask again" for "Type for me" showed no question while System Settings was open: macOS drops it. Voxa closes System Settings first | 12-26 | b9a2c6a | dMt::open_apps_are_reconnected_when_it_starts | partly manual (open System Settings, then Ask again) |
+| After one copied dictation, every later strip message stayed on screen twice as long | 12-26 | 1a755e1 | dRu::typing_falls_back_with_the_right_words | unit |
+| Words typed by "Type for me" could not be pasted again: they never reached the clipboard, and "Keep on the clipboard" was hidden on a Mac | 12-26 | 66a27e1 | dRu::typing_falls_back_with_the_right_words | partly manual (dictate, then Cmd+V) |
+| With "Paste for me" off, words still appeared by themselves on a Mac: "Type for me" was a second switch that does the same. "Paste for me" is gone | 12-26 | 95adae9, REMOVED | dRu::a_mac_never_needs_the_permission_to_control_it | automated |
+| The Mac build sometimes failed at the .dmg with "No space left on device" and passed when run again | 12-26 | 8ade58c | manual: every Mac CI run builds the .dmg; package.sh prints the free space, which tells a full disk from an image made too small | manual |
 
 ### Desktop strip, focus and windows
 

@@ -4,7 +4,64 @@ use voxa_core::copy::StripText;
 use voxa_core::{Effect, Flow, JobId, JobState, Mic, Problem, State, TranscribeError};
 
 use crate::audio::{MicError, Trouble};
-use crate::store::{Status, NOT_REACHED, NO_SPEECH, RECORDING, WAITING_NETWORK, WAITING_SIGN_IN, WRITING};
+use crate::store::{Status, NOT_REACHED, NO_REPLY, NO_SPEECH, RECORDING, WAITING_NETWORK, WAITING_SIGN_IN, WRITING};
+
+/// The room's own loudness, learned from the mic, so the ink line moves for a voice and not for the
+/// room. A Mac's built-in mic hears a quiet room at about -37 dB, where the meter's fixed scale
+/// (made on a Windows PC) already draws speech: the line went up and down in silence.
+/// Fed one meter level (0..1) per 40 ms tick.
+pub struct Room {
+    floor: f32,
+    heard: std::collections::VecDeque<f32>,
+    ticks: u32,
+}
+
+impl Default for Room {
+    fn default() -> Self {
+        Self { floor: 0.5, heard: Default::default(), ticks: 0 }
+    }
+}
+
+impl Room {
+    /// The mic's first 0.3 s, while it fades in, says nothing about the room.
+    const WARM_UP: u32 = 8;
+    /// 6 s: long enough to hold a gap between words.
+    const WINDOW: usize = 150;
+    /// 1 s of sound before the floor moves.
+    const ENOUGH: usize = 25;
+    /// Loud speech without a gap is never taken for the room.
+    const HIGHEST: f32 = 0.75;
+    /// About 3 dB: how much a quiet room wavers.
+    const MARGIN: f32 = 0.12;
+
+    /// A new take: the room is remembered, the sound of the last take isn't.
+    pub fn new_take(&mut self) {
+        self.heard.clear();
+        self.ticks = 0;
+    }
+
+    /// The meter level with the room taken out. `learns` false (Windows): the level as it is.
+    pub fn voice(&mut self, level: f32, learns: bool) -> f32 {
+        if !learns {
+            return level;
+        }
+        self.ticks += 1;
+        if self.ticks > Self::WARM_UP {
+            self.heard.push_back(level);
+            if self.heard.len() > Self::WINDOW {
+                self.heard.pop_front();
+            }
+        }
+        if self.heard.len() >= Self::ENOUGH {
+            let mut sorted: Vec<f32> = self.heard.iter().copied().collect();
+            sorted.sort_by(f32::total_cmp);
+            let quiet = sorted[sorted.len() / 10].min(Self::HIGHEST);
+            self.floor += (quiet - self.floor) * 0.1;
+        }
+        let from = self.floor + Self::MARGIN;
+        ((level - from) / (1.0 - from)).clamp(0.0, 1.0)
+    }
+}
 
 /// What to do with a take the core asks to upload.
 #[derive(Debug, PartialEq)]
@@ -47,7 +104,7 @@ pub fn history_row(state: &JobState, text_now: &str, held: bool) -> Option<(Stri
         JobState::Delivered(t) => Some((t.clone(), Status::Pasted)),
         JobState::Failed(e) if e.needs_sign_in() => waiting(WAITING_SIGN_IN),
         JobState::Failed(TranscribeError::Server(204)) => Some((String::new(), Status::Failed(NO_SPEECH.into()))),
-        JobState::Failed(_) => Some((String::new(), Status::Failed(NOT_REACHED.into()))),
+        JobState::Failed(e) => Some((String::new(), Status::Failed(failed_word(e, cfg!(target_os = "macos")).into()))),
         JobState::Discarded => None,
     }
 }
@@ -99,6 +156,41 @@ pub fn quick_retry(result: &Result<String, TranscribeError>, strip: bool) -> boo
     strip && matches!(result, Err(TranscribeError::Offline))
 }
 
+/// ChatGPT answered, but its reply had no text in it.
+pub const BLANK_REPLY: TranscribeError = TranscribeError::Server(200);
+
+/// macOS: a blank transcript for a recording with speech in it is ChatGPT's error, not silence. As
+/// a failed upload the recording is kept and can be sent again, as often as it takes.
+pub fn blank_is_an_error(result: Result<String, TranscribeError>, mac: bool, has_speech: impl FnOnce() -> bool) -> Result<String, TranscribeError> {
+    match result {
+        Ok(t) if mac && t.trim().is_empty() && has_speech() => Err(BLANK_REPLY),
+        other => other,
+    }
+}
+
+/// History's word for a failed upload.
+pub fn failed_word(e: &TranscribeError, mac: bool) -> &'static str {
+    if mac && *e == BLANK_REPLY { NO_REPLY } else { NOT_REACHED }
+}
+
+/// macOS: the strip after a blank reply.
+pub fn blank_reply_text(flow: &Flow, mac: bool) -> Option<StripText> {
+    let State::NeedsYou(Problem::Unreachable { job }) = flow.state() else { return None };
+    let blank = matches!(flow.job(*job).map(|j| &j.state), Some(JobState::Failed(e)) if *e == BLANK_REPLY);
+    (mac && blank).then(|| StripText {
+        title: "Response error. Please try again".into(),
+        detail: Some("Your recording is kept in History".into()),
+        action: Some("Try again".into()),
+        dismissable: true,
+    })
+}
+
+/// macOS: the strip says that Esc cancels, only while it does (Esc is let go while paused, and
+/// another app may hold it).
+pub fn esc_hint(mac: bool, esc_bound: bool) -> Option<&'static str> {
+    (mac && esc_bound).then_some("Esc to cancel")
+}
+
 /// The strip's words when the desktop knows more than the core: the paste was refused by an
 /// admin window, or another app holds the microphone.
 pub fn strip_override(state: &State, paste_refused: Option<JobId>, mic_note: Option<MicNote>) -> Option<StripText> {
@@ -119,12 +211,101 @@ pub fn strip_override(state: &State, paste_refused: Option<JobId>, mic_note: Opt
     }
 }
 
+/// macOS: a dictation that was copied for the user to paste.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Copied {
+    pub job: JobId,
+    /// "Type for me" is on, but this app was open before it was.
+    pub reopen: Option<String>,
+}
+
+/// macOS, "Type for me": how far Voxa's input method is set up.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Typing {
+    /// This Voxa has no input method (Windows, a build without it).
+    Unavailable,
+    /// Not turned on in macOS.
+    Off,
+    /// Turned on in Keyboard settings, not running yet.
+    Ready,
+    On,
+}
+
+/// Why a dictation wasn't typed: it is copied instead.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum NotTyped {
+    /// The input method isn't running.
+    Off,
+    /// No text field has the cursor, or it is in another app.
+    NoField,
+    /// The app in front was open before the input method and hasn't noticed it.
+    AppNotConnected,
+    Failed,
+}
+
+impl NotTyped {
+    /// The input method's one-word answer.
+    pub fn from_reply(reply: &str) -> Result<(), Self> {
+        match reply {
+            "typed" => Ok(()),
+            "nofield" | "elsewhere" => Err(Self::NoField),
+            "new" => Err(Self::AppNotConnected),
+            _ => Err(Self::Failed),
+        }
+    }
+}
+
+/// Settings, under "Keep on the clipboard".
+pub fn keep_setting_text(on: bool, mac: bool) -> &'static str {
+    match (on, mac) {
+        (true, false) => "After pasting, your words stay copied: press Ctrl+V to paste them again anywhere.",
+        (false, false) => "After pasting, Voxa puts back whatever you had copied before.",
+        (true, true) => "After typing, your words are copied too: press Cmd+V to paste them again anywhere.",
+        (false, true) => "After typing, whatever you had copied before stays copied.",
+    }
+}
+
+/// Settings, under "Type for me".
+pub fn typing_setting_text(on: bool, state: Typing) -> &'static str {
+    match (on, state) {
+        (false, _) => "Off: your words are copied, and you press Cmd+V. Turn it on and Voxa puts them where your cursor is when you finish. macOS will ask first, with a warning about what you type: it is Apple's standard text for any added keyboard. Voxa doesn't read what you type.",
+        (true, Typing::On) => "When you finish, Voxa puts your words where your cursor is. If one app doesn't get them, quit that app and open it again.",
+        (true, _) => "One step left: click Allow when macOS asks. The warning is Apple's standard text for any added keyboard; Voxa doesn't read what you type. Until then your words are copied.",
+    }
+}
+
+/// The strip after a dictation Voxa typed.
+pub fn typed_text(flow: &Flow, typed: Option<JobId>) -> Option<StripText> {
+    let State::Delivered { job } = flow.state() else { return None };
+    let app = &flow.job(*job).filter(|_| typed == Some(*job))?.target.app;
+    Some(StripText { title: format!("Typed in {app}"), detail: None, action: None, dismissable: false })
+}
+
+/// The strip's words in copy mode: a finished dictation, and one waiting for a sign-in.
+pub fn copied_text(state: &State, copied: Option<&Copied>, delivers: bool) -> Option<StripText> {
+    match state {
+        State::Delivered { job } => copied.filter(|c| c.job == *job).map(|c| StripText {
+            title: "Copied, press Cmd+V".into(),
+            detail: c.reopen.as_ref().map(|app| format!("Voxa can't type in {app} yet. Quit {app} and open it again")),
+            action: None,
+            dismissable: false,
+        }),
+        State::NeedsYou(Problem::SignInToSend { .. }) if !delivers => Some(StripText {
+            title: "Sign in to send this".into(),
+            detail: Some("Your recording is kept. The words are copied after".into()),
+            action: Some("Sign in".into()),
+            dismissable: true,
+        }),
+        _ => None,
+    }
+}
+
 /// What a paste did.
+#[cfg_attr(not(windows), allow(dead_code))] // only Windows pastes
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum PasteResult {
     Pasted,
     /// An admin window would drop the keys: the text was left on the clipboard instead.
-    #[cfg_attr(not(windows), allow(dead_code))] // only Windows refuses (UIPI)
     Refused,
     Failed,
 }
@@ -407,6 +588,31 @@ mod tests {
         assert!(!quick_retry(&Err(TranscribeError::Offline), false), "background takes wait their turn instead");
     }
 
+    /// Esc cancels a recording from any app: the strip says so on a Mac, never when Esc does
+    /// nothing, and the Windows strip is unchanged.
+    #[test]
+    fn the_mac_strip_says_that_esc_cancels_only_while_it_does() {
+        assert_eq!(esc_hint(true, true), Some("Esc to cancel"));
+        assert_eq!(esc_hint(true, false), None);
+        assert_eq!((esc_hint(false, true), esc_hint(false, false)), (None, None));
+    }
+
+    /// macOS describes the permission to press Cmd+V as full control of the Mac, so nothing asks for
+    /// it or needs it: the words are typed by the input method, or copied, and that is a success.
+    #[test]
+    fn a_mac_never_needs_the_permission_to_control_it() {
+        for (name, code) in [("mac.rs", include_str!("mac.rs")), ("mac_typing.rs", include_str!("mac_typing.rs")), ("main.m", include_str!("../../macos/input-method/main.m"))] {
+            for never in ["AXIsProcessTrusted", "new_keyboard_event", "CGEventPost", "CGEventCreateKeyboardEvent", "Privacy_Accessibility"] {
+                assert!(!code.contains(never), "{name}: {never}");
+            }
+        }
+        let state = State::Delivered { job: JobId(1) };
+        let words = copied_text(&state, Some(&Copied { job: JobId(1), reopen: None }), false).unwrap();
+        assert_eq!((words.title.as_str(), words.detail), ("Copied, press Cmd+V", None));
+        assert!(copied_text(&state, None, true).is_none(), "typed or pasted: the usual words");
+        assert!(copied_text(&State::NeedsYou(Problem::SignInToSend { job: JobId(1) }), None, true).is_none());
+    }
+
     /// Realworld 13: a paste into an admin window is reported as refused, with its own words.
     #[test]
     fn a_paste_into_an_admin_window_is_never_reported_as_pasted() {
@@ -452,5 +658,101 @@ mod tests {
     fn send_now_before_the_first_check_never_opens_sign_in() {
         assert_eq!(without_session(Session::Unknown), NoSession::WaitForCheck);
         assert_eq!(without_session(Session::Expired), NoSession::SignIn);
+    }
+
+    /// The Mac's room (-38 to -35 dB on the built-in mic) drew a line two thirds as tall as speech.
+    #[test]
+    fn a_mac_room_draws_a_flat_line_and_a_voice_does_not() {
+        let meter = |db: f32| ((db + 52.0) / 28.0).clamp(0.0, 1.0);
+        let hum = |i: usize| meter([-37.0, -36.0, -38.0, -35.5][i % 4]);
+        // Below this the ink line is flat (GATE in main.rs).
+        let gate = 0.14;
+        let mut room = Room::default();
+        // From the very first tick, and still after 20 s of silence.
+        assert!((0..500).all(|i| room.voice(hum(i), true) < gate));
+        // Normal speech (-29 dB) with gaps, for a minute: the words stay well above flat.
+        for i in 0..1500 {
+            let talking = i % 10 < 7;
+            let v = room.voice(if talking { meter(-29.0) } else { hum(i) }, true);
+            assert_eq!(v > gate, talking, "tick {i}: {v}");
+        }
+        // The next take starts knowing the room; a quieter mic is learned within a few seconds.
+        room.new_take();
+        assert!(room.voice(hum(0), true) < gate);
+        for _ in 0..250 {
+            room.voice(meter(-50.0), true);
+        }
+        assert!(room.voice(meter(-38.0), true) > gate, "soft speech on a quiet mic shows");
+        // Steady loud speech without a gap never flattens.
+        assert!((0..1500).all(|_| room.voice(1.0, true) > gate));
+        // Windows: untouched.
+        assert_eq!(room.voice(0.5, false), 0.5);
+    }
+
+    /// ChatGPT sent back no text for two takes full of speech, and Voxa blamed the microphone.
+    #[test]
+    fn a_blank_reply_to_speech_is_a_response_error_that_can_be_sent_again() {
+        let blank = || Ok::<_, TranscribeError>(" ".to_string());
+        assert_eq!(blank_is_an_error(blank(), true, || true), Err(BLANK_REPLY));
+        assert_eq!(blank_is_an_error(blank(), true, || false), blank(), "real silence stays no speech");
+        assert_eq!(blank_is_an_error(blank(), false, || panic!("Windows never looks")), blank());
+        assert_eq!(blank_is_an_error(Ok("hi".into()), true, || panic!("not needed")), Ok("hi".into()));
+
+        let mut f = Flow::new(voxa_core::Readiness { session: Session::Valid, network: voxa_core::Network::Up, mic: Mic::Granted });
+        f.handle(voxa_core::Event::Hotkey { target: voxa_core::Target { app: "Notes".into(), window: 1 } });
+        let State::Recording { job, .. } = *f.state() else { panic!("not recording") };
+        f.handle(voxa_core::Event::Stop);
+        // Again and again: every blank reply offers another try, and the recording stays.
+        for _ in 0..5 {
+            f.handle(voxa_core::Event::Transcribed { job, result: Err(BLANK_REPLY) });
+            let t = blank_reply_text(&f, true).unwrap();
+            assert_eq!((t.title.as_str(), t.action.as_deref()), ("Response error. Please try again", Some("Try again")));
+            assert!(blank_reply_text(&f, false).is_none(), "Windows keeps its words");
+            let fx = f.handle(voxa_core::Event::Action);
+            assert!(fx.contains(&Effect::Transcribe { job }), "{fx:?}");
+        }
+        assert_eq!((failed_word(&BLANK_REPLY, true), failed_word(&BLANK_REPLY, false)), (NO_REPLY, NOT_REACHED));
+        assert_eq!(failed_word(&TranscribeError::Timeout, true), NOT_REACHED);
+    }
+
+    /// "Type for me" says plainly when an app has to be reopened, and what is left to set up.
+    #[test]
+    fn typing_falls_back_with_the_right_words() {
+        assert_eq!(NotTyped::from_reply("typed"), Ok(()));
+        assert_eq!(NotTyped::from_reply("new"), Err(NotTyped::AppNotConnected));
+        assert_eq!(NotTyped::from_reply("elsewhere"), Err(NotTyped::NoField));
+        // No answer, a refusal or an unknown word is never "typed".
+        assert!(["", "refused", "bad", "typedd"].iter().all(|r| NotTyped::from_reply(r) == Err(NotTyped::Failed)));
+
+        let state = State::Delivered { job: JobId(1) };
+        let copied = |reopen: Option<&str>| copied_text(&state, Some(&Copied { job: JobId(1), reopen: reopen.map(Into::into) }), true).unwrap();
+        assert_eq!(copied(Some("VS Code")).detail.unwrap(), "Voxa can't type in VS Code yet. Quit VS Code and open it again");
+        assert_eq!((copied(None).title.as_str(), copied(None).detail), ("Copied, press Cmd+V", None));
+        // An earlier dictation's copy says nothing about, and keeps no longer on screen, a later one.
+        assert!(copied_text(&State::Delivered { job: JobId(2) }, Some(&Copied { job: JobId(1), reopen: None }), true).is_none());
+
+        assert!(typing_setting_text(false, Typing::On).contains("your words are copied"));
+        // Typed words can be pasted again, unless the user keeps the clipboard for themselves.
+        assert!(keep_setting_text(true, true).contains("Cmd+V") && keep_setting_text(true, false).contains("Ctrl+V"));
+        assert!(keep_setting_text(false, true).contains("stays copied"));
+        let main = include_str!("main.rs");
+        let typed = &main[main.find("match os::type_text(text)").unwrap()..];
+        assert!(typed[..typed.find("Err(why)").unwrap()].contains("if self.settings.keep_on_clipboard && !os::copy_text(text)"));
+        assert!(typing_setting_text(true, Typing::Off).contains("One step left"));
+        // Keyboard settings doesn't list Voxa, so never send people there: the button asks again.
+        assert!(!typing_setting_text(true, Typing::Off).contains("settings"));
+        // macOS's warning mentions card numbers: say what Voxa does before it shows.
+        assert!([typing_setting_text(false, Typing::Off), typing_setting_text(true, Typing::Off)].iter().all(|t| t.contains("doesn't read what you type")));
+        assert!(!typing_setting_text(true, Typing::On).contains("One step left"));
+
+        let mut f = Flow::new(voxa_core::Readiness { session: Session::Valid, network: voxa_core::Network::Up, mic: Mic::Granted });
+        f.handle(voxa_core::Event::Hotkey { target: voxa_core::Target { app: "Notes".into(), window: 1 } });
+        let State::Recording { job, .. } = *f.state() else { panic!("not recording") };
+        f.handle(voxa_core::Event::Stop);
+        f.handle(voxa_core::Event::Transcribed { job, result: Ok("hi".into()) });
+        assert!(typed_text(&f, Some(job)).is_none(), "not yet");
+        f.handle(voxa_core::Event::Delivered { job, result: voxa_core::flow::Delivery::Pasted });
+        assert_eq!(typed_text(&f, Some(job)).unwrap().title, "Typed in Notes");
+        assert!(typed_text(&f, None).is_none() && typed_text(&f, Some(JobId(99))).is_none());
     }
 }

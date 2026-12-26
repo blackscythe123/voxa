@@ -18,15 +18,9 @@ use crate::remote::Backend as Voxa;
 use crate::link::Command;
 use voxa_core::{Blocker, Network, Session};
 
-/// macOS: Privacy and Security, Accessibility (the bar after an update that changed the signature).
-fn open_accessibility() {
-    #[cfg(target_os = "macos")]
-    crate::os::open_accessibility_settings();
-}
-
-
 // Segoe Fluent Icons code points, each followed by Microsoft's name for its glyph. The pair is
 // checked (the test below and the icons lint): E88C, LanguageCht, drew a Chinese character, not a gift.
+// macOS draws the same code points from its own font (os::ICON_FONT): a new icon goes there too.
 const I_HISTORY: char = '\u{E81C}'; // History
 const I_HOME: char = '\u{E80F}'; // Home
 const I_WORDS: char = '\u{E82D}'; // Dictionary
@@ -191,7 +185,7 @@ impl Render for BarTip {
             .border_1()
             .border_color(rgba(p().line_strong_a))
             .shadow_md()
-            .font_family("Segoe UI")
+            .font_family(crate::os::UI_FONT)
             .child(div().text_size(px(14.)).font_weight(FontWeight::SEMIBOLD).text_color(rgb(p().text)).child(self.value.clone()))
             .child(div().text_size(px(12.)).text_color(rgb(p().muted)).child(self.period.clone()))
             .when(!self.extra.is_empty(), |d| d.child(div().mt(px(2.)).text_size(px(12.)).text_color(rgb(p().muted)).child(self.extra.clone())))
@@ -423,7 +417,7 @@ pub fn shortcut_from(m: &gpui::Modifiers, key: &str) -> Option<String> {
 // ── building blocks ───────────────────────────────────────────────────────
 
 fn icon(c: char, size: f32) -> gpui::Div {
-    div().font_family("Segoe Fluent Icons").text_size(px(size)).child(c.to_string())
+    div().font_family(crate::os::ICON_FONT).text_size(px(size)).child(c.to_string())
 }
 
 /// The exclamation mark of a warning, drawn as a vector (a bar and a dot) in `color`. Never a
@@ -632,6 +626,8 @@ fn info_bar(kind: Bar, title: &str, body: &str, action: Option<AnyElement>, clos
         .child(
             div()
                 .flex_1()
+                // macOS: the text wraps rather than pushing the button off a narrow window.
+                .map(|d| if cfg!(target_os = "macos") { d.min_w(px(0.)) } else { d })
                 .text_size(px(14.))
                 .line_height(px(20.))
                 .child(div().font_weight(FontWeight::SEMIBOLD).child(title.to_string()))
@@ -910,7 +906,7 @@ impl Home {
     }
 
     /// Home bars from the updater (in context, never a toast; docs/notifications.md): Windows
-    /// "Voxa was updated", macOS "Voxa X is out" and "needs Accessibility access again".
+    /// "Voxa was updated", macOS "Voxa X is out".
     fn update_bars(&self, cx: &mut Context<Self>) -> Vec<AnyElement> {
         let u = self.voxa.read(cx).update_view().clone();
         let mut out = Vec::new();
@@ -947,7 +943,7 @@ impl Home {
                 info_bar(
                     Bar::Info,
                     &format!("Voxa {v} is out."),
-                    "To update, download it, quit Voxa, then drag the new Voxa into Applications and choose Replace. Your history and settings stay. The first time you open it, macOS may say it can't check Voxa. Go to System Settings, Privacy and Security, and choose Open Anyway. macOS may ask again for microphone and Accessibility access.",
+                    "To update, download it, quit Voxa, then drag the new Voxa into Applications and choose Replace. Your history and settings stay. The first time you open it, macOS may say it can't check Voxa. Go to System Settings, Privacy and Security, and choose Open Anyway. macOS may ask again for the microphone.",
                     Some(
                         div()
                             .flex()
@@ -961,18 +957,6 @@ impl Home {
                             .into_any_element(),
                     ),
                     Some(close(cx)),
-                )
-                .into_any_element(),
-            );
-        }
-        if u.mac_accessibility_again {
-            out.push(
-                info_bar(
-                    Bar::Warning,
-                    crate::update::ACCESS_TITLE,
-                    crate::update::ACCESS_BODY,
-                    Some(wbtn("ib-access", "Open settings", true).on_click(|_, _, _| open_accessibility()).into_any_element()),
-                    None,
                 )
                 .into_any_element(),
             );
@@ -1043,7 +1027,7 @@ impl Home {
             Status::Waiting(why) | Status::Failed(why) => (format!("{} of speech. {why}.", secs_label(e.secs)), true),
         };
         let note = match &e.status {
-            Status::Ready => Some(("Not pasted", "You had moved to another app, so Voxa kept it here. Copy it, or paste it where you need it.")),
+            Status::Ready => Some(("Not pasted", crate::os::NOT_PASTED_NOTE)),
             Status::Failed(_) => Some(("Not sent", "")),
             Status::Waiting(_) => Some(("Waiting", "")),
             Status::Pasted => None,
@@ -1187,7 +1171,7 @@ impl Home {
             _ => String::new(),
         };
         let status = match &e.status {
-            Status::Pasted => "Pasted".to_string(),
+            Status::Pasted => crate::os::DONE_LABEL.to_string(),
             Status::Ready => "Not pasted".to_string(),
             Status::Waiting(w) => w.clone(),
             Status::Failed(f) => f.clone(),
@@ -2130,17 +2114,33 @@ impl Home {
                 .child(toggle("hold-to-talk", s.hold_to_talk).on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.voxa.update(cx, |v, cx| v.update_settings(|s| s.hold_to_talk = !s.hold_to_talk, cx)))))
                 .into_any_element(),
         );
-        out.push(
-            card()
-                .mb(px(3.))
-                .child(icon(I_COPY, 18.).w(px(20.)))
-                .child(row_text(
-                    "Keep on the clipboard",
-                    if s.keep_on_clipboard { format!("After pasting, your words stay copied: press {} to paste them again anywhere.", if cfg!(target_os = "macos") { "Cmd+V" } else { "Ctrl+V" }) } else { "After pasting, Voxa puts back whatever you had copied before.".to_string() },
-                ))
-                .child(toggle("keep-clipboard", s.keep_on_clipboard).on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.voxa.update(cx, |v, cx| v.update_settings(|s| s.keep_on_clipboard = !s.keep_on_clipboard, cx)))))
-                .into_any_element(),
-        );
+        if crate::os::can_type() {
+            let typing = self.voxa.read(cx).typing;
+            let on = s.type_for_me;
+            out.push(
+                card()
+                    .mb(px(3.))
+                    .child(icon(I_SEND, 18.).w(px(20.)))
+                    .child(row_text("Type for me", crate::rules::typing_setting_text(on, typing).into()))
+                    .children((on && typing != crate::rules::Typing::On).then(|| wbtn("typing-access", "Ask again", false).on_click(|_, _, _| crate::os::typing_on(true))))
+                    .child(toggle("type-for-me", on).on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.voxa.update(cx, |v, cx| v.update_settings(|s| s.type_for_me = !on, cx)))))
+                    .into_any_element(),
+            );
+        }
+        // Voxa never pastes on a Mac: there it is about the words "Type for me" typed.
+        if !cfg!(target_os = "macos") || (crate::os::can_type() && s.type_for_me) {
+            out.push(
+                card()
+                    .mb(px(3.))
+                    .child(icon(I_COPY, 18.).w(px(20.)))
+                    .child(row_text(
+                        "Keep on the clipboard",
+                        crate::rules::keep_setting_text(s.keep_on_clipboard, cfg!(target_os = "macos")).into(),
+                    ))
+                    .child(toggle("keep-clipboard", s.keep_on_clipboard).on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.voxa.update(cx, |v, cx| v.update_settings(|s| s.keep_on_clipboard = !s.keep_on_clipboard, cx)))))
+                    .into_any_element(),
+            );
+        }
         // Microphone: follow the system, or pick one; the list has a live meter.
         let chosen = s.mic_device.clone();
         let mic_sub = match &chosen {
@@ -2563,7 +2563,7 @@ impl Render for Home {
             .track_focus(&self.focus)
             .on_key_down(cx.listener(Self::on_key))
             .size_full()
-            .font_family("Segoe UI")
+            .font_family(crate::os::UI_FONT)
             .text_color(rgb(p().text))
             .bg(rgb(p().nav));
         let content = match self.page {
@@ -2585,7 +2585,7 @@ impl Render for Home {
             .flex()
             .flex_col()
             .gap(px(2.))
-            .child(div().px(px(12.)).pt(px(8.)).pb(px(14.)).font_family("Fraunces NonWonky").font_weight(FontWeight::SEMIBOLD).text_size(px(24.)).child("voxa"))
+            .child(div().px(px(12.)).pt(px(8.)).pb(px(14.)).font_family(crate::os::BRAND_FONT).font_weight(FontWeight::SEMIBOLD).text_size(px(24.)).child("voxa"))
             .child(self.nav_item("nav-home", I_HOME, "Home", Page::Home, cx))
             .child(self.nav_item("nav-history", I_HISTORY, "History", Page::History, cx))
             .child(self.nav_item("nav-insights", I_INSIGHTS, "Insights", Page::Insights, cx))
@@ -2782,6 +2782,6 @@ struct Tip(&'static str);
 
 impl Render for Tip {
     fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
-        div().px(px(8.)).py(px(4.)).rounded(px(4.)).bg(rgb(p().card)).border_1().border_color(rgba(p().line_strong_a)).shadow_md().font_family("Segoe UI").text_size(px(12.)).text_color(rgb(p().text)).child(self.0)
+        div().px(px(8.)).py(px(4.)).rounded(px(4.)).bg(rgb(p().card)).border_1().border_color(rgba(p().line_strong_a)).shadow_md().font_family(crate::os::UI_FONT).text_size(px(12.)).text_color(rgb(p().text)).child(self.0)
     }
 }

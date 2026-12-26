@@ -24,6 +24,10 @@ pub(crate) struct Backend {
     pub(crate) start_with_windows: bool,
     pub(crate) mic_name: String,
     pub(crate) levels: VecDeque<f32>,
+    /// What the room sounds like, for the ink line.
+    room: crate::rules::Room,
+    /// macOS, "Type for me": changes in Keyboard settings, outside Voxa.
+    pub(crate) typing: crate::rules::Typing,
     pub(crate) signing_in: bool,
     /// A setting couldn't be saved (settings.json unreadable): shown on the Settings page.
     pub(crate) settings_error: Option<String>,
@@ -44,6 +48,8 @@ impl Backend {
             start_with_windows: os::starts_with_windows(),
             mic_name: live.mic_name.clone(),
             levels: VecDeque::new(),
+            room: Default::default(),
+            typing: crate::rules::Typing::On,
             signing_in: live.signing_in,
             settings_error: None,
             words_error: None,
@@ -62,12 +68,23 @@ impl Backend {
                 let alive = this
                     .update(cx, |b, cx| {
                         if b.mic.is_some() {
-                            let lvl = audio::level().max(b.levels.back().copied().unwrap_or(0.0) * 0.88);
+                            let lvl = b.room.voice(audio::level(), cfg!(target_os = "macos")).max(b.levels.back().copied().unwrap_or(0.0) * 0.88);
                             b.levels.push_back(lvl);
                             while b.levels.len() > crate::QUILL_CYCLE {
                                 b.levels.pop_front();
                             }
                             cx.notify();
+                        }
+                        if tick % 25 == 0 && b.settings.type_for_me && os::can_type() {
+                            cx.spawn(async move |this, cx| {
+                                let now = cx.background_executor().spawn(async { os::typing_state() }).await;
+                                let _ = this.update(cx, |b, cx| {
+                                    if std::mem::replace(&mut b.typing, now) != now {
+                                        cx.notify();
+                                    }
+                                });
+                            })
+                            .detach();
                         }
                         if tick % 6 == 0 {
                             let was = b.live.update.close_for_update;
@@ -316,6 +333,7 @@ impl Backend {
                     self.mic_name = m.device_name().to_string();
                     self.mic = Some(m);
                     self.levels.clear();
+                    self.room.new_take();
                 }
                 Err(e) => os::log(&format!("mic test failed: {e:?}")),
             }

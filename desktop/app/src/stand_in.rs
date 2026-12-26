@@ -2,7 +2,7 @@
 //!
 //! - Transcriber: returns scripted outcomes instead of calling ChatGPT.
 //!   `VOXA_FAKE=expired,ok` gives an expired session first, then success. Outcomes:
-//!   ok, empty, expired, blocked, offline, timeout. Default: ok.
+//!   ok, empty, expired, blocked, offline, timeout, blank. Default: ok.
 //! - Session: `VOXA_SESSION=expired` starts signed out. Default: signed in.
 //! - Sign-in: pretends the user signed in 1.5 s after "Sign in" is clicked.
 //! - Microphone: the ink line is driven by a fake level; no audio is captured.
@@ -27,6 +27,7 @@ pub fn next_transcription() -> Result<String, TranscribeError> {
         "blocked" => Err(TranscribeError::Blocked),
         "offline" => Err(TranscribeError::Offline),
         "timeout" => Err(TranscribeError::Timeout),
+        "blank" => Err(crate::rules::BLANK_REPLY),
         _ => Ok(FAKE_TEXT.to_string()),
     }
 }

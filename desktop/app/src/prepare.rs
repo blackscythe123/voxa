@@ -67,6 +67,16 @@ pub fn audio_for_upload(path: &Path) -> Option<Vec<u8>> {
     }
 }
 
+/// Whether someone speaks in the recording. False when that can't be told.
+pub fn has_speech(path: &Path) -> bool {
+    let Ok(mut r) = hound::WavReader::open(path) else { return false };
+    if r.spec().sample_rate != voxa_vad::RATE || r.spec().channels != 1 || !silero_ready() {
+        return false;
+    }
+    let samples: Vec<i16> = r.samples::<i16>().filter_map(Result::ok).collect();
+    voxa_vad::trim_speech(&samples).is_ok_and(|t| !t.spans.is_empty())
+}
+
 /// After transcription: filler removal (if on), then the user's word list for `app`.
 pub fn finish_text(text: String, dir: &Path, app: &str) -> String {
     let text = if crate::store::Settings::load(dir).remove_fillers { voxa_core::text::remove_fillers(&text) } else { text };
@@ -104,6 +114,15 @@ mod tests {
         eprintln!("upload: {before} -> {after} bytes");
         assert!(silero_ready(), "onnxruntime.dll next to the test exe");
         assert!(after * 20 < before, "expected >95% cut");
+    }
+
+    /// Prints which recordings in VOXA_TAKES have speech, by file name.
+    #[test]
+    #[ignore]
+    fn manual_which_takes_have_speech() {
+        for f in std::fs::read_dir(std::env::var("VOXA_TAKES").unwrap()).unwrap().flatten() {
+            eprintln!("{:?} {}", f.file_name(), has_speech(&f.path()));
+        }
     }
 
     #[test]
