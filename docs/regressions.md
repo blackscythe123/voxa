@@ -61,6 +61,7 @@ tools/lint.
 | "Type for me" on a Mac, not allowed yet: "Open settings" led to a page that does not list Voxa. The button now asks macOS again, and Settings explains its warning | 12-26 | e4ee13c | dRu::typing_falls_back_with_the_right_words | partly manual (click Don't Allow, then Ask again) |
 | "Ask again" for "Type for me" showed no question while System Settings was open: macOS drops it. Voxa closes System Settings first | 12-26 | b9a2c6a | dMt::open_apps_are_reconnected_when_it_starts | partly manual (open System Settings, then Ask again) |
 | After one copied dictation, every later strip message stayed on screen twice as long | 12-26 | 1a755e1 | dRu::typing_falls_back_with_the_right_words | unit |
+| Words typed by "Type for me" could not be pasted again: they never reached the clipboard, and "Keep on the clipboard" was hidden on a Mac | 12-26 | 66a27e1 | dRu::typing_falls_back_with_the_right_words | partly manual (dictate, then Cmd+V) |
 | With "Paste for me" off, words still appeared by themselves on a Mac: "Type for me" was a second switch that does the same. "Paste for me" is gone | 12-26 | 95adae9, REMOVED | dRu::a_mac_never_needs_the_permission_to_control_it | automated |
 | The Mac build sometimes failed at the .dmg with "No space left on device" and passed when run again | 12-26 | 8ade58c | manual: every Mac CI run builds the .dmg; package.sh prints the free space, which tells a full disk from an image made too small | manual |
 
