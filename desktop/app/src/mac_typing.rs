@@ -247,8 +247,51 @@ fn turn_on(ask: bool) {
         Err(e) => return log(&format!("FAIL installing the input method: {e}")),
     }
     if ask {
+        let open = settings_running();
         log(&format!("input method: asked macOS to turn it on (was {:?})", set_up("enable", None)));
+        if open {
+            // macOS drops its question when System Settings is already open: close it and ask again,
+            // unless the user allowed Voxa before and there is no question.
+            std::thread::sleep(Duration::from_millis(500));
+            if typing_state() == Typing::Off {
+                close_settings();
+                set_up("enable", None);
+                log("input method: asked again with System Settings closed first");
+            }
+        }
     }
+}
+
+/// System Settings, as macOS's running applications.
+fn each_settings(mut f: impl FnMut(id)) {
+    unsafe {
+        let name = CFString::new("com.apple.systempreferences");
+        let apps: id = msg_send![class!(NSRunningApplication), runningApplicationsWithBundleIdentifier: name.as_concrete_TypeRef() as id];
+        let n: usize = msg_send![apps, count];
+        for i in 0..n {
+            f(msg_send![apps, objectAtIndex: i]);
+        }
+    }
+}
+
+fn settings_running() -> bool {
+    let mut any = false;
+    each_settings(|_| any = true);
+    any
+}
+
+/// Quit System Settings the way Cmd+Q does, and wait until it is gone.
+fn close_settings() {
+    each_settings(|app| unsafe {
+        let _: bool = msg_send![app, terminate];
+    });
+    for _ in 0..30 {
+        if !settings_running() {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    std::thread::sleep(Duration::from_millis(300));
 }
 
 /// Turned on in Keyboard settings but not running: start it. After an update or a crash macOS
@@ -283,7 +326,8 @@ fn check(tries: &mut u32) {
 /// the user allowed it and doesn't ask again. Without this every open app had to be reopened after
 /// "Type for me" was turned on, and after each update.
 fn reconnect() {
-    if typing_state() != Typing::On {
+    // Never when macOS would ask the user again: that question may only follow a click.
+    if typing_state() != Typing::On || set_up("allowed", None) != Typing::On {
         return;
     }
     set_up("remove", None);
@@ -477,7 +521,10 @@ mod tests {
         assert!(body("pub fn type_or_reconnect").contains("Job::Reconnect"));
         // Only what the user has turned on is turned on again.
         let r = body("fn reconnect");
-        assert!(r.find("if typing_state() != Typing::On {").unwrap() < r.find("\"remove\"").unwrap());
+        assert!(r.find("if typing_state() != Typing::On || set_up(\"allowed\"").unwrap() < r.find("\"remove\"").unwrap());
+        // macOS drops its question while System Settings is open.
+        let on = body("fn turn_on");
+        assert!(on.contains("if ask {") && on.contains("close_settings()"));
     }
 
     /// The dictation is never logged, by either side.

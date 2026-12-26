@@ -121,6 +121,16 @@ static int listenAt(NSString *host) {
 // because macOS gives a process one snapshot of the list: Voxa would never see a change made in
 // Keyboard settings, nor its own after turning it off.
 static int setUp(NSString *what, NSString *path) {
+    if ([what isEqual:@"allowed"]) {
+        // "off" only when macOS keeps a list of what the user allowed and this isn't on it.
+        NSArray *list = CFBridgingRelease(CFPreferencesCopyAppValue(CFSTR("AppleEnabledThirdPartyInputSources"), CFSTR("com.apple.inputsources")));
+        BOOL found = ![list isKindOfClass:NSArray.class];
+        for (NSDictionary *one in found ? @[] : list) {
+            found |= [one isKindOfClass:NSDictionary.class] && [one[@"Bundle ID"] isEqual:NSBundle.mainBundle.bundleIdentifier];
+        }
+        puts(found ? "on" : "off");
+        return 0;
+    }
     if ([what isEqual:@"register"]) {
         OSStatus status = path ? TISRegisterInputSource((__bridge CFURLRef)[NSURL fileURLWithPath:path]) : paramErr;
         if (status != noErr) return 1;
