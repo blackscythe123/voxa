@@ -408,7 +408,7 @@ pub fn copy_text(text: &str) -> bool {
     set_pasteboard_text(Some(text))
 }
 
-pub use crate::mac_typing::{can_type, open_keyboard_settings, typing_off, typing_on, typing_runs, typing_state};
+pub use crate::mac_typing::{can_type, typing_off, typing_on, typing_runs, typing_state};
 
 /// "Type for me": put the text at the cursor of the app in front.
 pub fn type_text(text: &str) -> Result<(), crate::rules::NotTyped> {

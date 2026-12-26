@@ -342,11 +342,6 @@ fn running() -> bool {
     socket_path().is_some_and(|p| UnixStream::connect(p).is_ok())
 }
 
-/// The page where macOS lists it.
-pub fn open_keyboard_settings() {
-    crate::os::open(std::ffi::OsStr::new("x-apple.systempreferences:com.apple.Keyboard-Settings.extension"));
-}
-
 /// What the process at the other end must be signed as: by whoever signed this one, with the bundle
 /// id `peer`. The same rule as fromVoxa in the input method.
 fn peer_requirement(mine: &str, own: &str, peer: &str) -> Option<String> {

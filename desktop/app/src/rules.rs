@@ -258,9 +258,9 @@ impl NotTyped {
 /// Settings, under "Type for me".
 pub fn typing_setting_text(on: bool, state: Typing) -> &'static str {
     match (on, state) {
-        (false, _) => "Off: your words are copied, and you press Cmd+V. Turn it on and Voxa puts them where your cursor is when you finish. The first time, macOS may ask you to add Voxa as a keyboard.",
+        (false, _) => "Off: your words are copied, and you press Cmd+V. Turn it on and Voxa puts them where your cursor is when you finish. macOS will ask first, with a warning about what you type: it is Apple's standard text for any added keyboard. Voxa doesn't read what you type.",
         (true, Typing::On) => "When you finish, Voxa puts your words where your cursor is. If one app doesn't get them, quit that app and open it again.",
-        (true, _) => "One step left: turn on Voxa in Keyboard settings, under input sources. Until then your words are copied.",
+        (true, _) => "One step left: click Allow when macOS asks. The warning is Apple's standard text for any added keyboard; Voxa doesn't read what you type. Until then your words are copied.",
     }
 }
 
@@ -721,6 +721,10 @@ mod tests {
 
         assert!(typing_setting_text(false, Typing::On).contains("your words are copied"));
         assert!(typing_setting_text(true, Typing::Off).contains("One step left"));
+        // Keyboard settings doesn't list Voxa, so never send people there: the button asks again.
+        assert!(!typing_setting_text(true, Typing::Off).contains("settings"));
+        // macOS's warning mentions card numbers: say what Voxa does before it shows.
+        assert!([typing_setting_text(false, Typing::Off), typing_setting_text(true, Typing::Off)].iter().all(|t| t.contains("doesn't read what you type")));
         assert!(!typing_setting_text(true, Typing::On).contains("One step left"));
 
         let mut f = Flow::new(voxa_core::Readiness { session: Session::Valid, network: voxa_core::Network::Up, mic: Mic::Granted });

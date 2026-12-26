@@ -971,7 +971,6 @@ pub fn typing_runs() -> bool {
 pub fn can_type() -> bool {
     false
 }
-pub fn open_keyboard_settings() {}
 pub fn type_text(_text: &str) -> Result<(), crate::rules::NotTyped> {
     crate::rules::NotTyped::from_reply("")
 }

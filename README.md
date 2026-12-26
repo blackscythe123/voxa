@@ -31,7 +31,8 @@ Always the newest version: [Windows](https://github.com/blackscythe123/voxa/rele
   **Optional, "Type for me"** (in Voxa's Settings): when you finish, Voxa puts your words where your
   cursor is, so there is no Cmd+V to press. It adds itself as an
   [input method](desktop/macos/input-method/main.m), the way Mac keyboards for other languages work,
-  next to the keyboard you use. macOS may ask you to add it the first time. It needs no permission
+  next to the keyboard you use. macOS asks you to allow it, with a warning that
+  mentions card numbers: that is Apple's standard text for any added keyboard. It needs no permission
   to control your Mac, doesn't see what you type and leaves your clipboard alone. Turn it off
   before you delete Voxa, and it removes itself.
 - **Android:** not sure which file? Take the universal one, it works on any phone. Open the APK

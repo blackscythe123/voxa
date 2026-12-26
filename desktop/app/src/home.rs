@@ -2122,7 +2122,7 @@ impl Home {
                     .mb(px(3.))
                     .child(icon(I_SEND, 18.).w(px(20.)))
                     .child(row_text("Type for me", crate::rules::typing_setting_text(on, typing).into()))
-                    .children((on && typing != crate::rules::Typing::On).then(|| wbtn("typing-access", "Open settings", false).on_click(|_, _, _| crate::os::open_keyboard_settings())))
+                    .children((on && typing != crate::rules::Typing::On).then(|| wbtn("typing-access", "Ask again", false).on_click(|_, _, _| crate::os::typing_on(true))))
                     .child(toggle("type-for-me", on).on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.voxa.update(cx, |v, cx| v.update_settings(|s| s.type_for_me = !on, cx)))))
                     .into_any_element(),
             );
