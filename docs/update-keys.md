@@ -24,7 +24,7 @@ Commands that change the repo (`cargo`, `python tools/lint/run.py`, `git`) run i
 | K1 (Ed25519) | The update feeds `desktop.json` and `android.json` | Nothing (CI has it as the Environment `release` secret `VOXA_UPDATE_KEY`) | `voxa-update-k1.pem` | Rotate to K2 (below) |
 | K2 (Ed25519) | Nothing, until K1 is lost | Nothing. Never in CI | `voxa-update-k2.pem` | Generate a new pair in the next release while K1 still works |
 | Android release keystore | Every APK from 1.0.0 on | Optional: `voxa-release.jks`, only for the local fallback `android/release.ps1` (CI has it as the Environment `release` secrets `ANDROID_RELEASE_*`, step 6) | `voxa-release.jks` and its password | Every Android user must uninstall and lose History. **Never lose it, never regenerate it** |
-| macOS "Voxa Code Signing" certificate | The macOS app, so the microphone permission survives updates | Nothing (CI has `MAC_SIGN_P12`, `MAC_SIGN_P12_PASSWORD`) | `.p12`, `.key`, `.crt` and the password | Every Mac user must allow Accessibility again. Never regenerate it |
+| macOS "Voxa Code Signing" certificate | The macOS app, so the microphone permission survives updates | Nothing (CI has `MAC_SIGN_P12`, `MAC_SIGN_P12_PASSWORD`) | `.p12`, `.key`, `.crt` and the password | Every Mac user must allow the microphone again. Never regenerate it |
 
 After each step, delete the loose `.pem`, `.b64` and `.key` files from `~/voxa-keys`: at most
 `voxa-release.jks` stays on the build PC, for the local fallback.

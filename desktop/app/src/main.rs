@@ -912,7 +912,7 @@ impl Voxa {
             Effect::HideStrip { after_ms } => {
                 let shown = self.flow.state().clone();
                 // "Copied, press Cmd+V" asks for something: a little longer to read it.
-                let after_ms = if self.copied.is_some() { after_ms * 2 } else { after_ms };
+                let after_ms = if rules::copied_text(&shown, self.copied.as_ref(), true).is_some() { after_ms * 2 } else { after_ms };
                 cx.spawn(async move |this, cx| {
                     cx.background_executor().timer(Duration::from_millis(after_ms as u64)).await;
                     let _ = this.update(cx, |v, cx| {

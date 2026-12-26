@@ -718,6 +718,8 @@ mod tests {
         let copied = |reopen: Option<&str>| copied_text(&state, Some(&Copied { job: JobId(1), reopen: reopen.map(Into::into) }), true).unwrap();
         assert_eq!(copied(Some("VS Code")).detail.unwrap(), "Voxa can't type in VS Code yet. Quit VS Code and open it again");
         assert_eq!((copied(None).title.as_str(), copied(None).detail), ("Copied, press Cmd+V", None));
+        // An earlier dictation's copy says nothing about, and keeps no longer on screen, a later one.
+        assert!(copied_text(&State::Delivered { job: JobId(2) }, Some(&Copied { job: JobId(1), reopen: None }), true).is_none());
 
         assert!(typing_setting_text(false, Typing::On).contains("your words are copied"));
         assert!(typing_setting_text(true, Typing::Off).contains("One step left"));
