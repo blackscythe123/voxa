@@ -9,6 +9,8 @@ there is LanguageCht (the input language indicator), not a gift. A range check p
   icon-font   every such code point is in the icon font's cmap. Checked against
               C:/Windows/Fonts/SegoeIcons.ttf when it is installed (the pre-commit hook on Windows);
               elsewhere a note says the check was skipped.
+  icon-mac-font  the bundled Mac icon font (macOS has no Segoe) draws every such code point too, and
+              maps "m": GPUI on macOS silently skips a font without one. Runs everywhere.
 """
 
 from __future__ import annotations
@@ -23,6 +25,7 @@ from .core import Ctx, Violation
 GLOBS = ("desktop/app/src/**/*.rs",)
 HOME = "desktop/app/src/home.rs"
 SYSTEM_FONT = Path("C:/Windows/Fonts/SegoeIcons.ttf")
+MAC_FONT = "desktop/app/assets/voxa-icons-mac.ttf"
 # A fixture tree carries its own small font here; the real repo never does.
 FIXTURE_FONT = "lint-fonts/SegoeIcons.ttf"
 
@@ -130,6 +133,16 @@ def check(ctx: Ctx) -> list[Violation]:
             out.append(Violation("icon-glyph", rel, n, f"{cp} needs Microsoft's glyph name in a // comment", key=line))
         elif reviewed.get(c) != m.group(1):
             out.append(Violation("icon-glyph", rel, n, f"{cp} named {m.group(1)}, REVIEWED_ICONS says {reviewed.get(c)!r}", key=line))
+    mac = ctx.root / MAC_FONT
+    if not mac.exists():
+        out.append(Violation("icon-mac-font", HOME, 1, f"{MAC_FONT} is missing: every icon is an empty box on macOS"))
+    else:
+        on_mac = cmap(mac)
+        if ord("m") not in on_mac:
+            out.append(Violation("icon-mac-font", MAC_FONT, 1, 'no "m" in the font: GPUI on macOS skips it and every icon is an empty box'))
+        for rel, n, line, c in found:
+            if c not in on_mac:
+                out.append(Violation("icon-mac-font", rel, n, f"U+{c:04X} is not in {mac.name}: an empty box on macOS (add it to tools/icons/fluent-mac.tsv)", key=line))
     font = ctx.root / FIXTURE_FONT
     if not font.exists():
         font = SYSTEM_FONT

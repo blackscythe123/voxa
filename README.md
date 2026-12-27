@@ -12,10 +12,10 @@ Native, fast and light: the strip appears in about 30 ms and Voxa uses about 65 
 
 | Platform | Get it |
 |---|---|
-| **Windows 10/11** | [Voxa-Setup-1.0.1.exe](https://github.com/blackscythe123/voxa/releases/download/v1.0.1/Voxa-Setup-1.0.1.exe) |
-| **Mac** (Apple Silicon and Intel; not yet tested on a real Mac) | [Voxa-1.0.1-mac.dmg](https://github.com/blackscythe123/voxa/releases/download/v1.0.1/Voxa-1.0.1-mac.dmg) |
-| **Android** (voice keyboard, Android 10+), works on any phone | [Voxa-Android-1.0.1-universal.apk](https://github.com/blackscythe123/voxa/releases/download/android-v1.0.1/Voxa-Android-1.0.1-universal.apk) |
-| **Android**, smaller, for most phones (64-bit ARM) | [Voxa-Android-1.0.1-arm64-v8a.apk](https://github.com/blackscythe123/voxa/releases/download/android-v1.0.1/Voxa-Android-1.0.1-arm64-v8a.apk) |
+| **Windows 10/11** | [Voxa-Setup-1.0.2.exe](https://github.com/blackscythe123/voxa/releases/download/v1.0.2/Voxa-Setup-1.0.2.exe) |
+| **Mac** (Apple Silicon and Intel) | [Voxa-1.0.2-mac.dmg](https://github.com/blackscythe123/voxa/releases/download/v1.0.2/Voxa-1.0.2-mac.dmg) |
+| **Android** (voice keyboard, Android 10+), works on any phone | [Voxa-Android-1.0.2-universal.apk](https://github.com/blackscythe123/voxa/releases/download/android-v1.0.2/Voxa-Android-1.0.2-universal.apk) |
+| **Android**, smaller, for most phones (64-bit ARM) | [Voxa-Android-1.0.2-arm64-v8a.apk](https://github.com/blackscythe123/voxa/releases/download/android-v1.0.2/Voxa-Android-1.0.2-arm64-v8a.apk) |
 
 Always the newest version: [Windows](https://github.com/blackscythe123/voxa/releases/latest/download/Voxa-Setup.exe)
 · [Mac](https://github.com/blackscythe123/voxa/releases/latest/download/Voxa-mac.dmg)
@@ -26,8 +26,16 @@ Always the newest version: [Windows](https://github.com/blackscythe123/voxa/rele
   click *More info* > *Run anyway*. It updates the old Voxa and keeps your history and sign-in.
 - **Mac:** drag Voxa to Applications and open it. macOS blocks it the first time (not notarized
   yet): open **System Settings > Privacy & Security**, scroll down and click **Open Anyway**. Allow
-  the microphone, and Accessibility so Voxa can paste. After an update macOS may ask for
-  Accessibility once more; Voxa tells you when.
+  the microphone. That is all Voxa needs: your words are copied, and you press Cmd+V.
+
+  **Optional, "Type for me"** (in Voxa's Settings): when you finish, Voxa puts your words where your
+  cursor is, so there is no Cmd+V to press. It adds itself as an
+  [input method](desktop/macos/input-method/main.m), the way Mac keyboards for other languages work,
+  next to the keyboard you use. macOS asks you to allow it, with a warning that
+  mentions card numbers: that is Apple's standard text for any added keyboard. It needs no permission
+  to control your Mac, and doesn't see what you type. Your words are also copied, so you can paste
+  them again; turn off **Keep on the clipboard** to leave your clipboard alone. Turn off "Type for
+  me" before you delete Voxa, and it removes itself.
 - **Android:** not sure which file? Take the universal one, it works on any phone. Open the APK
   on the phone; Android asks you to allow "Install unknown apps" for the app you opened it from
   (Files, Chrome, Drive or WhatsApp), and Play Protect may ask to scan it, which is fine. Send it as

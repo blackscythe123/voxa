@@ -58,7 +58,6 @@ winreg = "0.55"
 [target.'cfg(target_os = "macos")'.dependencies]
 objc = "0.2.7"
 cocoa = "0.26"
-core-graphics = "0.24"
 core-foundation = "0.10"
 # Already in the build through cocoa; used for the notification completion handlers.
 block = "0.1"

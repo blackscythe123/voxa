@@ -6,11 +6,26 @@ use std::ffi::c_void;
 
 pub use crate::common::*;
 
+/// The font the I_ icons in home.rs are drawn from: comes with Windows 11.
+pub const ICON_FONT: &str = "Segoe Fluent Icons";
+/// The text font.
+pub const UI_FONT: &str = "Segoe UI";
+/// Fraunces (the "voxa" wordmark), by the family name DirectWrite gives the bundled file.
+pub const BRAND_FONT: &str = "Fraunces NonWonky";
+/// The width of the strip's (transparent) window; strip_rules::STRIP_SIZE.
+pub const STRIP_WIDTH: f32 = 760.;
+/// The Voxa window's smallest size.
+pub const WINDOW_MIN: (f32, f32) = (760., 520.);
+
 pub const START_AT_LOGIN: &str = "Start with Windows";
 pub const START_AT_LOGIN_LONG: &str = "Start Voxa when I sign in to Windows";
 pub const START_AT_LOGIN_SUB: &str = "Starts quietly in the tray when you sign in";
 pub const MIC_MISSING_HINT: &str = "Plug one in, or turn on the built-in one in Windows settings.";
 pub const MIC_DENIED_HINT: &str = "Allow microphone access for desktop apps in Windows settings.";
+/// History, under a dictation that wasn't pasted.
+pub const NOT_PASTED_NOTE: &str = "You had moved to another app, so Voxa kept it here. Copy it, or paste it where you need it.";
+/// The status of a finished dictation.
+pub const DONE_LABEL: &str = "Pasted";
 pub const SHORTCUT_RULE: &str = "Use Ctrl or Alt with a letter, number, Space or F-key";
 pub use crate::tab::{coding_agent, domain_of};
 
@@ -937,10 +952,31 @@ pub fn window_ptr(w: &gpui::Window) -> Option<HWND> {
 
 /// The window process shows in the taskbar on its own; nothing to do on Windows.
 pub fn show_in_dock() {}
+/// The tray process has no taskbar button; nothing to do on Windows.
+pub fn stay_out_of_dock() {}
+/// A second launch asks by itself (see `single_instance`); nothing to do on Windows.
+pub fn watch_reopen(_app: &gpui::Application) {}
+/// GPUI ends the process with its last window on Windows.
+pub fn quit_with_window(_cx: &gpui::App) {}
 
-/// Windows can always paste with SendInput; nothing to ask for.
-pub fn can_paste() -> bool {
+/// Only macOS has "Type for me" (an input method); Windows pastes.
+pub fn typing_state() -> crate::rules::Typing {
+    crate::rules::Typing::Unavailable
+}
+pub fn typing_on(_ask: bool) {}
+pub fn typing_off() {}
+pub fn typing_runs() -> bool {
     true
+}
+pub fn can_type() -> bool {
+    false
+}
+pub fn type_text(_text: &str) -> Result<(), crate::rules::NotTyped> {
+    crate::rules::NotTyped::from_reply("")
+}
+/// Only macOS has a "copy only" mode.
+pub fn copy_text(_text: &str) -> bool {
+    false
 }
 
 // ── the update gate (crate::update) ──────────────────────────────────────

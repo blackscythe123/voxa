@@ -30,6 +30,8 @@ mod tab;
 #[cfg_attr(windows, path = "win.rs")]
 #[cfg_attr(target_os = "macos", path = "mac.rs")]
 mod os;
+#[cfg(target_os = "macos")]
+mod mac_typing;
 mod pen;
 
 use std::collections::{HashMap, VecDeque};
@@ -281,6 +283,13 @@ pub(crate) struct Voxa {
     after_check: Vec<u64>,
     /// The paste of this job was refused by an admin window: the strip says so.
     paste_refused: Option<JobId>,
+    /// macOS: the last dictation that was copied for the user to paste.
+    copied: Option<rules::Copied>,
+    /// macOS: the last dictation "Type for me" typed.
+    typed: Option<JobId>,
+    /// "Type for me" is on but the input method isn't running: not turned on in Keyboard settings
+    /// yet, just updated, or stopped.
+    typing_waits: bool,
     /// Why the mic wouldn't open, when the core's words aren't enough.
     mic_note: Option<rules::MicNote>,
     rebuild: rules::Rebuild,
@@ -301,6 +310,8 @@ pub(crate) struct Voxa {
     audio_paths: HashMap<JobId, PathBuf>,
     peaks: HashMap<JobId, f32>,
     pub(crate) levels: VecDeque<f32>,
+    /// What the room sounds like, for the ink line.
+    room: rules::Room,
     gpt: Arc<ChatGpt>,
     session: rules::SessionSlot<GptSession>,
     last_check: Instant,
@@ -349,6 +360,11 @@ impl Voxa {
                 os::log(&format!("recovered {n} takes cut off when Voxa last stopped"));
                 history.save();
             }
+        }
+        // Kept at this Voxa's version. Never asks here: the user may have turned it off in macOS.
+        let type_for_me = settings.type_for_me;
+        if type_for_me {
+            os::typing_on(false);
         }
         if settings_ok {
             if let Some(n) = import::run_once(&electron_dir(), &data_dir(), &mut history, &mut settings) {
@@ -404,10 +420,6 @@ impl Voxa {
             .build()
             .ok();
         let mic_name = built.as_ref().map(|m| m.device_name().to_string()).unwrap_or_else(|_| "No microphone".into());
-        // macOS: pasting into other apps needs the Accessibility permission (asks once).
-        if !fake_mode() && !os::can_paste() {
-            os::log("paste needs the Accessibility permission (System Settings > Privacy & Security)");
-        }
 
         cx.spawn(async move |this, cx| loop {
             cx.background_executor().timer(Duration::from_millis(40)).await;
@@ -464,6 +476,10 @@ impl Voxa {
                     }
                     // About once a second: the update check and the install gate (update.rs).
                     if v.command_tick % 25 == 0 {
+                        if v.typing_waits && os::typing_runs() {
+                            os::log("input method: on");
+                            v.typing_waits = false;
+                        }
                         v.update_tick(cx);
                     }
                     // About every 10 s: the birthday wish at midnight.
@@ -475,7 +491,7 @@ impl Voxa {
                         v.open_home(None, cx);
                     }
                     if v.mic_testing {
-                        let lvl = audio::level().max(v.levels.back().copied().unwrap_or(0.0) * 0.88);
+                        let lvl = v.room.voice(audio::level(), cfg!(target_os = "macos")).max(v.levels.back().copied().unwrap_or(0.0) * 0.88);
                         v.levels.push_back(lvl);
                         while v.levels.len() > QUILL_CYCLE {
                             v.levels.pop_front();
@@ -565,7 +581,7 @@ impl Voxa {
                         }
                     }
                     if matches!(v.flow.state(), State::Recording { paused: false, .. }) {
-                        let raw = if fake_mode() { stand_in::level(v.frame as f32 * 0.35) } else { audio::level() };
+                        let raw = if fake_mode() { stand_in::level(v.frame as f32 * 0.35) } else { v.room.voice(audio::level(), cfg!(target_os = "macos")) };
                         // Rises at once with the voice, settles over ~0.3 s, so the ink doesn't flicker.
                         let last = v.levels.back().copied().unwrap_or(0.0);
                         let lvl = raw.max(last * 0.88);
@@ -636,6 +652,9 @@ impl Voxa {
             user_asked: Default::default(),
             after_check: Vec::new(),
             paste_refused: None,
+            copied: None,
+            typed: None,
+            typing_waits: type_for_me,
             mic_note,
             rebuild: rules::Rebuild::default(),
             command_tick: 0,
@@ -652,6 +671,7 @@ impl Voxa {
             audio_paths: HashMap::new(),
             peaks: HashMap::new(),
             levels: VecDeque::new(),
+            room: rules::Room::default(),
             gpt: Arc::new(ChatGpt::new()),
             session: rules::SessionSlot::default(),
             last_check: Instant::now(),
@@ -891,6 +911,8 @@ impl Voxa {
             }
             Effect::HideStrip { after_ms } => {
                 let shown = self.flow.state().clone();
+                // "Copied, press Cmd+V" asks for something: a little longer to read it.
+                let after_ms = if rules::copied_text(&shown, self.copied.as_ref(), true).is_some() { after_ms * 2 } else { after_ms };
                 cx.spawn(async move |this, cx| {
                     cx.background_executor().timer(Duration::from_millis(after_ms as u64)).await;
                     let _ = this.update(cx, |v, cx| {
@@ -910,6 +932,7 @@ impl Voxa {
                 self.talk.start(self.rec_started);
                 self.frame = 0;
                 self.levels.clear();
+                self.room.new_take();
                 if fake_mode() {
                     return;
                 }
@@ -1033,6 +1056,10 @@ impl Voxa {
                     let _ = this.update(cx, |v, cx| v.handle(Event::Transcribed { job, result }, cx));
                 })
                 .detach();
+            }
+            Effect::Paste { job, text, .. } if !self.delivers() => {
+                let result = self.copy_only(job, &text);
+                self.handle(Event::Delivered { job, result }, cx);
             }
             Effect::Paste { job, target, text } => {
                 let mut fg = os::foreground();
@@ -1227,7 +1254,62 @@ impl Voxa {
         self.job_entries.iter().find(|(_, e)| **e == id).map(|(j, _)| *j)
     }
 
+    /// Set "Type for me" up, or take it away. `ask`: the user has just chosen, so macOS may ask.
+    fn set_typing(&mut self, ask: bool) {
+        if self.settings.type_for_me {
+            os::typing_on(ask);
+            self.typing_waits = true;
+        } else {
+            self.typing_waits = false;
+            os::typing_off();
+        }
+    }
+
+    /// Whether Voxa puts the words where the cursor is or only copies them (macOS without "Type for me").
+    fn delivers(&self) -> bool {
+        !cfg!(target_os = "macos") || self.settings.type_for_me
+    }
+
+    /// macOS, "Type for me" off or not possible here: the words go on the clipboard and that is the whole delivery.
+    fn copy_only(&mut self, job: JobId, text: &str) -> Delivery {
+        if !os::copy_text(text) {
+            os::log("FAIL could not write the clipboard");
+            return Delivery::Failed;
+        }
+        os::log("copied for the user to paste");
+        self.copied = Some(rules::Copied { job, reopen: None });
+        Delivery::Pasted
+    }
+
     fn paste(&mut self, job: JobId, text: &str) -> Delivery {
+        // macOS: typed if that is on. What can't be typed is copied, never pasted.
+        self.typed = None;
+        if self.settings.type_for_me {
+            let reopen = match os::type_text(text) {
+                Ok(()) => {
+                    os::log(&format!("typed into {}", os::describe(os::foreground())));
+                    if self.settings.keep_on_clipboard && !os::copy_text(text) {
+                        os::log("FAIL could not write the clipboard");
+                    }
+                    (self.copied, self.typed) = (None, Some(job));
+                    return Delivery::Pasted;
+                }
+                Err(why) => {
+                    os::log(&format!("not typed into {}: {why:?}", os::describe(os::foreground())));
+                    // Stopped (a crash): started again within a second, for the next dictation.
+                    self.typing_waits |= why == rules::NotTyped::Off;
+                    (why == rules::NotTyped::AppNotConnected).then(|| os::app_name(os::foreground()))
+                }
+            };
+            let done = self.copy_only(job, text);
+            if let Some(c) = self.copied.as_mut() {
+                c.reopen = reopen;
+            }
+            return done;
+        }
+        if !self.delivers() {
+            return self.copy_only(job, text);
+        }
         match os::paste_here(text, self.settings.keep_on_clipboard) {
             rules::PasteResult::Pasted => Delivery::Pasted,
             rules::PasteResult::Refused => {
@@ -1285,6 +1367,10 @@ impl Voxa {
                         std::thread::sleep(Duration::from_millis(wait));
                         result = gpt.transcribe(&session, audio.clone(), name, mime);
                     }
+                    let result = rules::blank_is_an_error(result, cfg!(target_os = "macos"), || prepare::has_speech(&path));
+                    if result == Err(rules::BLANK_REPLY) {
+                        os::log("  ChatGPT answered without text: kept, can be sent again");
+                    }
                     let sent = session.cookie_header.clone();
                     let kept = keep_refreshed_cookies(&gpt, session, generation);
                     let refreshed = (kept.cookie_header != sent).then_some((sent, kept));
@@ -1326,7 +1412,7 @@ impl Voxa {
                     Ok(_) => Entry { status: Status::Failed(store::NO_SPEECH.into()), ..entry },
                     Err(e) if e.needs_sign_in() => Entry { status: Status::Waiting(store::WAITING_SIGN_IN.into()), ..entry },
                     Err(TranscribeError::Offline) => Entry { status: Status::Waiting(store::WAITING_NETWORK.into()), ..entry },
-                    Err(_) => Entry { status: Status::Failed(store::NOT_REACHED.into()), ..entry },
+                    Err(e) => Entry { status: Status::Failed(rules::failed_word(&e, cfg!(target_os = "macos")).into()), ..entry },
                 };
                 self.history.upsert(next);
                 self.history.save();
@@ -1404,10 +1490,14 @@ impl Voxa {
             }
             PauseHotkey(p) => self.pause_hotkey(p),
             ReloadSettings => {
+                let typed_before = self.settings.type_for_me;
                 match Settings::try_load(&data_dir()) {
                     Ok(s) => {
                         self.settings = s.unwrap_or_default();
                         self.settings_ok = true;
+                        if self.settings.type_for_me != typed_before {
+                            self.set_typing(true);
+                        }
                     }
                     Err(e) => {
                         os::log(&format!("FAIL reading settings ({e}): keeping the current ones"));
@@ -1665,6 +1755,7 @@ impl Voxa {
                     self.mic_testing = true;
                     self.mic_on = true;
                     self.levels.clear();
+                    self.room.new_take();
                     os::log("mic test on");
                 }
             }
@@ -2018,14 +2109,21 @@ impl Voxa {
 
         let mut row: Vec<AnyElement> = vec![mark.into_any_element(), glyph(&state, self.frame)];
         // The desktop knows more than the core about an admin window or a mic held by another app.
-        let text = rules::strip_override(&state, self.paste_refused, self.mic_note).filter(|_| self.strip_preview.is_none()).or_else(|| strip_text(flow));
+        let text = rules::strip_override(&state, self.paste_refused, self.mic_note).or_else(|| rules::blank_reply_text(&self.flow, cfg!(target_os = "macos"))).or_else(|| rules::typed_text(&self.flow, self.typed)).or_else(|| rules::copied_text(&state, self.copied.as_ref(), self.delivers())).filter(|_| self.strip_preview.is_none()).or_else(|| strip_text(flow));
 
         match &state {
             State::Recording { job, paused, .. } => {
                 let paused = *paused;
                 let app = flow.job(*job).map(|j| j.target.app.clone()).unwrap_or_default();
                 let secs = self.talk_time().as_secs();
-                row.push(div().text_size(px(12.)).text_color(rgb(th.strip_muted)).child(app).into_any_element());
+                let esc = rules::esc_hint(cfg!(target_os = "macos"), self.esc_bound);
+                row.push(match esc {
+                    Some(hint) => {
+                        let lines = div().flex().flex_col().text_size(px(12.)).line_height(px(16.));
+                        lines.child(div().text_color(rgb(th.strip_muted)).child(app)).child(div().child(hint)).into_any_element()
+                    }
+                    None => div().text_size(px(12.)).text_color(rgb(th.strip_muted)).child(app).into_any_element(),
+                });
                 // This pass's levels: the last (tick + 1) ticks.
                 let tick = self.frame as usize % QUILL_CYCLE;
                 let pass: Vec<f32> = self.levels.iter().skip(self.levels.len().saturating_sub(tick + 1)).copied().collect();
@@ -2113,7 +2211,7 @@ impl Voxa {
                 .border_1()
                 .border_color(rgba(th.line_input_a))
                 .shadow_lg()
-                .font_family("Segoe UI")
+                .font_family(os::UI_FONT)
                 .text_size(px(14.))
                 .text_color(rgb(th.text))
                 .children(row),
@@ -2126,14 +2224,28 @@ impl Voxa {
 /// The display face, embedded once for both processes.
 static FRAUNCES: &[u8] = include_bytes!("../assets/Fraunces.ttf");
 
+/// The fonts the Voxa window needs that the system doesn't have.
+fn window_fonts() -> Vec<std::borrow::Cow<'static, [u8]>> {
+    vec![
+        std::borrow::Cow::Borrowed(FRAUNCES),
+        #[cfg(target_os = "macos")]
+        std::borrow::Cow::Borrowed(os::ICON_FONT_FILE),
+    ]
+}
+
 fn run_window(tour: bool, splash: bool) {
     if !os::single_window_instance() {
         return; // already open: it was asked to come to the front
     }
-    Application::new().run(move |cx: &mut App| {
+    let app = Application::new();
+    os::watch_reopen(&app);
+    app.run(move |cx: &mut App| {
         os::show_in_dock();
+        os::quit_with_window(cx);
         input::bind_keys(cx);
-        let _ = cx.text_system().add_fonts(vec![std::borrow::Cow::Borrowed(FRAUNCES)]);
+        if let Err(e) = cx.text_system().add_fonts(window_fonts()) {
+            os::log(&format!("FAIL loading the window's fonts: {e}"));
+        }
         let backend = cx.new(Backend::new);
         let start_tour = tour || !backend.read(cx).settings.onboarded;
         let mut first = Page::Home;
@@ -2154,7 +2266,7 @@ fn run_window(tour: bool, splash: bool) {
         let options = WindowOptions {
             titlebar: Some(TitlebarOptions { title: Some("Voxa".into()), ..Default::default() }),
             window_bounds: Some(WindowBounds::centered(size(px(1100.), px(760.)), cx)),
-            window_min_size: Some(size(px(760.), px(520.))),
+            window_min_size: Some(size(px(os::WINDOW_MIN.0), px(os::WINDOW_MIN.1))),
             focus: true,
             show: true,
             kind: WindowKind::Normal,
@@ -2226,14 +2338,14 @@ fn follow_os_appearance(window: &mut Window, cx: &mut Context<Voxa>) {
 
 /// Where the strip sits: bottom centre of the main screen.
 fn strip_origin(cx: &App) -> gpui::Point<gpui::Pixels> {
-    let (w, h) = (px(760.), px(84.));
+    let (w, h) = (px(os::STRIP_WIDTH), px(84.));
     let db = cx.primary_display().expect("display").bounds();
     point(db.origin.x + (db.size.width - w) / 2., db.origin.y + db.size.height - h - px(64.))
 }
 
 fn strip_options(origin: gpui::Point<gpui::Pixels>) -> WindowOptions {
     WindowOptions {
-        window_bounds: Some(WindowBounds::Windowed(Bounds { origin, size: size(px(760.), px(84.)) })),
+        window_bounds: Some(WindowBounds::Windowed(Bounds { origin, size: size(px(os::STRIP_WIDTH), px(84.)) })),
         titlebar: None,
         focus: false,
         show: true,
@@ -2402,7 +2514,10 @@ fn main() {
         os::log("handing over to the update installer");
         return;
     }
-    Application::new().run(move |cx: &mut App| {
+    let app = Application::new();
+    os::watch_reopen(&app);
+    app.run(move |cx: &mut App| {
+        os::stay_out_of_dock();
         let fonts = cx.text_system().add_fonts(vec![std::borrow::Cow::Borrowed(FRAUNCES)]);
         os::log(&format!("fonts: {:?}; families with Fraunces: {:?}", fonts.err(), cx.text_system().all_font_names().into_iter().filter(|n| n.contains("Fraunces")).collect::<Vec<_>>()));
         let options = first_strip_options(strip_origin(cx));
@@ -2600,6 +2715,67 @@ mod tests {
             let allowed = if f == "main.rs" { 2 } else { 0 }; // signin_exe itself, and this test's assert
             assert_eq!(hits, allowed, "{f} hard-codes the Windows sign-in program name; use signin_exe(cfg!(windows))");
         }
+    }
+
+    /// GPUI makes every macOS app Regular, so the tray process sat in the Dock next to the window:
+    /// the tray leaves the Dock once GPUI has started, and the window process ends with its window.
+    #[test]
+    fn only_the_window_process_is_in_the_dock() {
+        let main = include_str!("main.rs");
+        let tray = &main[main.find("\nfn main() {").unwrap()..];
+        assert!(tray.find("app.run(move").unwrap() < tray.find("os::stay_out_of_dock();").unwrap(), "after GPUI starts, not before");
+        let window = &main[main.find("\nfn run_window(").unwrap()..main.find("\nfn strip_preview(").unwrap()];
+        assert!(window.contains("os::show_in_dock();") && window.contains("os::quit_with_window(cx);") && !window.contains("stay_out_of_dock"));
+    }
+
+    /// A click on the Mac strip took the keyboard, so Cmd+V went to the strip and Voxa said Pasted.
+    #[test]
+    fn the_mac_strip_never_takes_the_keyboard() {
+        let mac = include_str!("mac.rs").replace("\r\n", "\n");
+        let overlay = &mac[mac.find("pub fn make_overlay(").unwrap()..];
+        assert!(overlay[..overlay.find("\n}\n").unwrap()].contains("never_take_keys(w);"));
+        assert!(mac.contains("class_replaceMethod(class, sel!(canBecomeKeyWindow)"));
+        // Every strip goes through it, also a rebuilt one.
+        assert_eq!(include_str!("main.rs").matches(concat!("os::make_", "overlay(h);")).count(), 2);
+    }
+
+    /// Every macOS start logged "RefCell already borrowed": AppKit draws a window (or reports its new
+    /// look) inside the call that orders it, and the call was made inside a GPUI update.
+    #[test]
+    fn mac_window_calls_wait_for_the_update_to_end() {
+        let mac = include_str!("mac.rs").replace("\r\n", "\n");
+        for name in ["strip_visible", "window_follows", "bring_to_front"] {
+            let body = &mac[mac.find(&format!("pub fn {name}(")).unwrap()..];
+            let body = &body[..body.find("\n}\n").unwrap()];
+            let queued = body.find("on_window_later(").unwrap_or_else(|| panic!("{name} queues its calls"));
+            assert!(!body[..queued].contains("msg_send!"), "{name} calls AppKit inside the update");
+        }
+    }
+
+    /// "Segoe UI" was hard-coded and macOS fell back to Helvetica with no bold weights: every font
+    /// name comes from the platform module (os::UI_FONT, ICON_FONT, BRAND_FONT).
+    #[test]
+    fn every_font_name_comes_from_the_platform_module() {
+        for (f, src) in [("main.rs", include_str!("main.rs")), ("home.rs", include_str!("home.rs")), ("tour.rs", include_str!("home/tour.rs")), ("greet_view.rs", include_str!("home/greet_view.rs"))] {
+            assert!(!src.contains(concat!("font_family", "(\"")), "{f} hard-codes a font name; use os::UI_FONT");
+        }
+        #[cfg(windows)]
+        assert_eq!(super::os::WINDOW_MIN, (760., 520.));
+        #[cfg(windows)]
+        assert_eq!((super::os::UI_FONT, super::os::ICON_FONT, super::os::BRAND_FONT), ("Segoe UI", "Segoe Fluent Icons", "Fraunces NonWonky"));
+        #[cfg(target_os = "macos")]
+        assert_eq!(super::os::UI_FONT, ".SystemUIFont");
+    }
+
+    /// macOS has no Segoe Fluent Icons: without its own font every icon was an empty box.
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn the_mac_window_loads_its_own_icon_font() {
+        assert!(super::window_fonts().iter().any(|f| f.as_ref() == super::os::ICON_FONT_FILE));
+        assert_ne!(super::os::ICON_FONT, "Segoe Fluent Icons");
+        // The family name the elements ask for is the one in the file's name table.
+        let name: Vec<u8> = super::os::ICON_FONT.encode_utf16().flat_map(u16::to_be_bytes).collect();
+        assert!(super::os::ICON_FONT_FILE.windows(name.len()).any(|w| w == name));
     }
 
     #[test]

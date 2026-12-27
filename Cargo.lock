@@ -7913,7 +7913,7 @@ checksum = "0b928f33d975fc6ad9f86c8f283853ad26bdd5b10b7f1542aa2fa15e2289105a"
 
 [[package]]
 name = "voxa-chatgpt"
-version = "1.0.1"
+version = "1.0.2"
 dependencies = [
  "reqwest",
  "serde",
@@ -7923,20 +7923,19 @@ dependencies = [
 
 [[package]]
 name = "voxa-core"
-version = "1.0.1"
+version = "1.0.2"
 dependencies = [
  "hound",
 ]
 
 [[package]]
 name = "voxa-desktop"
-version = "1.0.1"
+version = "1.0.2"
 dependencies = [
  "block",
  "chrono",
  "cocoa 0.26.0",
  "core-foundation 0.10.0",
- "core-graphics 0.24.0",
  "cpal",
  "flate2",
  "global-hotkey",
@@ -7965,7 +7964,7 @@ dependencies = [
 
 [[package]]
 name = "voxa-ffi"
-version = "1.0.1"
+version = "1.0.2"
 dependencies = [
  "serde_json",
  "thiserror 2.0.21",
@@ -7979,7 +7978,7 @@ dependencies = [
 
 [[package]]
 name = "voxa-nudge"
-version = "1.0.1"
+version = "1.0.2"
 dependencies = [
  "serde",
  "serde_json",
@@ -7988,7 +7987,7 @@ dependencies = [
 
 [[package]]
 name = "voxa-signin"
-version = "1.0.1"
+version = "1.0.2"
 dependencies = [
  "serde_json",
  "tao",
@@ -7998,7 +7997,7 @@ dependencies = [
 
 [[package]]
 name = "voxa-store"
-version = "1.0.1"
+version = "1.0.2"
 dependencies = [
  "hound",
  "serde",
@@ -8009,7 +8008,7 @@ dependencies = [
 
 [[package]]
 name = "voxa-update"
-version = "1.0.1"
+version = "1.0.2"
 dependencies = [
  "reqwest",
  "ring",
@@ -8020,7 +8019,7 @@ dependencies = [
 
 [[package]]
 name = "voxa-vad"
-version = "1.0.1"
+version = "1.0.2"
 dependencies = [
  "hound",
  "ndarray",

@@ -41,6 +41,8 @@ pub struct Entry {
 pub const NO_SPEECH: &str = "No speech in the recording";
 /// History's word for a take whose upload failed (the sign-in is fine).
 pub const NOT_REACHED: &str = "Couldn't reach ChatGPT";
+/// macOS: ChatGPT answered without any text, for a recording with speech in it. Can be sent again.
+pub const NO_REPLY: &str = "Response error. Try again";
 /// A take that was being recorded or written out when Voxa last stopped (written at the start
 /// of a take, so a forced end, crash or power cut never loses it).
 pub const RECORDING: &str = "Recording";
@@ -290,6 +292,9 @@ pub struct Settings {
     /// Leave the dictation on the clipboard after pasting (as the old app did); off puts back what
     /// was copied before.
     pub keep_on_clipboard: bool,
+    /// macOS, "Type for me": Voxa's input method types the words, with no permission to give.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub type_for_me: bool,
     /// Days to keep recordings (the text stays); 0 keeps them as long as the dictation.
     pub keep_audio_days: u32,
     /// Light, dark, or whatever the system uses (the default).
@@ -352,7 +357,7 @@ impl<'de> Deserialize<'de> for Appearance {
 
 impl Default for Settings {
     fn default() -> Self {
-        Self { remove_fillers: false, keep_days: 30, hotkey: "Ctrl+Alt+Space".into(), onboarded: false, imported_old_voxa: false, hold_to_talk: false, mic_device: None, keep_on_clipboard: true, keep_audio_days: 0, appearance: Appearance::System, birthday_month: 0, birthday_day: 0, birthday_wish: true, auto_update: true }
+        Self { remove_fillers: false, keep_days: 30, hotkey: "Ctrl+Alt+Space".into(), onboarded: false, imported_old_voxa: false, hold_to_talk: false, mic_device: None, keep_on_clipboard: true, type_for_me: false, keep_audio_days: 0, appearance: Appearance::System, birthday_month: 0, birthday_day: 0, birthday_wish: true, auto_update: true }
     }
 }
 

@@ -71,6 +71,8 @@ def _template_free(v: str) -> str:
 
 def _skip_spans(src: S.Source) -> list[tuple[int, int]]:
     spans = [(o, c) for _, o, c in S.calls(src, f"(?:{NOT_COPY_CALLS})")]
+    # A font's family name in a constant (`const ICON_FONT: &str = "..."`), like one given to font_family().
+    spans += [m.span() for m in re.finditer(r'const \w+_FONT: &str = "[^"\n]*"', src.text)]
     return spans + S.test_ranges(src)
 
 

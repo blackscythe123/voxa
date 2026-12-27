@@ -260,6 +260,10 @@ mod tests {
         assert_eq!(fix_size((762, 90), 1.0), None);
         // The size in main.rs is the one fix_size restores.
         let main = include_str!("main.rs");
-        assert!(main.contains("size(px(760.), px(84.))"), "STRIP_SIZE matches strip_options");
+        assert!(main.contains("size(px(os::STRIP_WIDTH), px(84.))"), "STRIP_SIZE matches strip_options");
+        #[cfg(windows)]
+        assert_eq!(crate::os::STRIP_WIDTH, STRIP_SIZE.0);
+        #[cfg(target_os = "macos")]
+        assert!(crate::os::STRIP_WIDTH > STRIP_SIZE.0, "room for the paused strip with a long app name");
     }
 }

@@ -122,10 +122,6 @@ pub struct UpdateState {
     pub updated_to: Option<String>,
     /// macOS: the "is out" bar closed for this version.
     pub dismissed: String,
-    /// macOS: the designated requirement recorded at the last start, and whether the
-    /// Accessibility bar is owed until the grant is back.
-    pub mac_requirement: String,
-    pub mac_access_pending: bool,
     /// Size of the download when the disk was full (for "about N MB").
     pub needed_mb: u64,
 }
@@ -528,19 +524,6 @@ pub fn opens_window_at_start(background: bool, onboarded: bool) -> bool {
     !background || !onboarded
 }
 
-/// macOS: whether to show "Voxa needs Accessibility access again". Only when the app's
-/// designated requirement differs from the one recorded at the last start (the grant was tied to
-/// the old one), and only until the grant is back. Returns (show, still owed).
-#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
-pub fn accessibility_bar(prev: Option<&str>, cur: &str, trusted: bool, pending: bool) -> (bool, bool) {
-    let changed = prev.is_some_and(|p| !p.is_empty() && p != cur);
-    let owed = (pending || changed) && !trusted;
-    (owed, owed)
-}
-
-pub const ACCESS_TITLE: &str = "Voxa needs Accessibility access again after the update.";
-pub const ACCESS_BODY: &str = "macOS treats the new version as a new app, so the switch can look on while it doesn't work. In System Settings, Privacy and Security, Accessibility, select Voxa, remove it with the minus button, then add it again.";
-
 // ── status line (copy deck, docs/updates.md) ─────────────────────────────
 
 fn when(ms: u64, now_ms: u64) -> String {
@@ -604,7 +587,6 @@ pub struct Updater {
     last_hotkey: Option<Instant>,
     started: Instant,
     started_ms: u64,
-    pub mac_access_bar: bool,
     /// "Restart and update" was pressed: the window was asked to close; Setup starts once it has.
     restart_requested: Option<Instant>,
     /// This start ran HEALTHY_AFTER: start.json was cleared.
@@ -636,19 +618,6 @@ impl Updater {
         let keep = state.staged_path.clone();
         stage::clean_except(&dir, keep.as_deref());
         prune_logs(&dir, 3);
-        #[cfg(not(target_os = "macos"))]
-        let mac_access_bar = false;
-        #[cfg(target_os = "macos")]
-        let mac_access_bar = {
-            let cur = os::designated_requirement().unwrap_or_default();
-            let prev = Some(state.mac_requirement.clone()).filter(|p| !p.is_empty());
-            let (show, owed) = accessibility_bar(prev.as_deref(), &cur, os::accessibility_trusted(), state.mac_access_pending);
-            state.mac_access_pending = owed;
-            if !cur.is_empty() {
-                state.mac_requirement = cur;
-            }
-            show
-        };
         state.save(&dir);
         let now = Instant::now();
         Self {
@@ -663,7 +632,6 @@ impl Updater {
             last_hotkey: None,
             started: now,
             started_ms: crate::now_ms(),
-            mac_access_bar,
             restart_requested: None,
             healthy: false,
         }
@@ -696,7 +664,6 @@ impl Updater {
             notes_url: Some(offer.map(|o| o.notes_url.clone()).unwrap_or_else(|| format!("{RELEASES_TAG}{}", env!("CARGO_PKG_VERSION")))),
             updated_to: if INSTALLS { self.state.updated_to.clone() } else { None },
             mac_available: offer.filter(|o| !INSTALLS && matches!(self.state.last_result.as_str(), "available" | "manual_only") && self.state.dismissed != o.version).map(|o| o.version.clone()),
-            mac_accessibility_again: self.mac_access_bar,
         }
     }
 }
@@ -767,13 +734,6 @@ impl Voxa {
         }
         if !self.updater.checking && self.updater.downloading.is_none() && should_check(&self.updater.state.check, crate::now_ms(), self.updater.started_ms) {
             self.check_for_updates(false, cx);
-        }
-        #[cfg(target_os = "macos")]
-        if self.updater.mac_access_bar && os::accessibility_trusted() {
-            self.updater.mac_access_bar = false;
-            self.updater.state.mac_access_pending = false;
-            self.updater.state.save(&self.updater.dir);
-            self.publish();
         }
         if !INSTALLS || !self.updater.staged_ready() || self.updater.started.elapsed() < FIRST_CHECK {
             return;
@@ -1303,7 +1263,6 @@ mod tests {
             last_hotkey: None,
             started: now,
             started_ms: 0,
-            mac_access_bar: false,
             restart_requested: None,
             healthy: false,
         }
@@ -1411,21 +1370,5 @@ mod tests {
         assert!(is_installed_path(Path::new(r"c:\users\a\appdata\local\programs\voxa\Voxa.exe"), local));
         assert!(!is_installed_path(Path::new(r"C:\projects\voxa\target\release\voxa-desktop.exe"), local));
         assert!(!is_installed_path(Path::new(r"C:\Users\a\AppData\Local\Programs\Voxa\sub\Voxa.exe"), local));
-    }
-
-    #[test]
-    fn the_accessibility_bar_shows_only_when_the_signature_changed() {
-        let a = "designated => identifier \"app.voxa.desktop\" and certificate leaf = H\"aa\"";
-        let b = "designated => cdhash H\"bb\"";
-        assert_eq!(accessibility_bar(Some(a), a, false, false), (false, false), "same requirement: no bar");
-        assert_eq!(accessibility_bar(None, a, false, false), (false, false), "first start: setup asks, no bar");
-        assert_eq!(accessibility_bar(Some(b), a, false, false), (true, true), "changed and not trusted: bar");
-        assert_eq!(accessibility_bar(Some(b), a, true, false), (false, false), "changed but still trusted: no bar");
-        assert_eq!(accessibility_bar(Some(a), a, false, true), (true, true), "owed from the last start until the grant is back");
-        assert_eq!(accessibility_bar(Some(a), a, true, true), (false, false));
-        for s in [ACCESS_TITLE, ACCESS_BODY] {
-            assert!(s.is_ascii() && !s.contains(" - "), "{s}");
-        }
-        assert!(ACCESS_BODY.contains("remove it with the minus button, then add it again"));
     }
 }

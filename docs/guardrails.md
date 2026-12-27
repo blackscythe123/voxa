@@ -411,13 +411,19 @@ placeholder keys; both build with the dev flag).
 **Why.** E88C is in the font, so a range check passed it, but Microsoft's glyph there is
 LanguageCht, the Traditional Chinese input indicator. A code point has to be looked up by name.
 
-**Check** (`icon-glyph`, `icon-font`, `icons.py`; and the test
+**Check** (`icon-glyph`, `icon-font`, `icon-mac-font`, `icons.py`; and the test
 `every_icon_is_a_reviewed_segoe_fluent_picture` in `home.rs`). Every private use code point in
 `desktop/app/src` outside tests is an `I_` constant in `home.rs` followed by `// <Microsoft's glyph
 name>`; the pair is in `REVIEWED_ICONS` (names from Microsoft's Segoe Fluent Icons list); none is
 one of the font's letter glyphs (the input language and input method indicators). `icon('...')`
 with a literal is not allowed. Where the font is installed (Windows, the pre-commit hook) every code
 point must be in its cmap; elsewhere the lint notes that this part was skipped.
+
+**macOS** has no Segoe Fluent Icons, and its licence forbids bundling it. The Mac app draws the same
+`I_` constants from `desktop/app/assets/voxa-icons-mac.ttf`: Microsoft's MIT licensed Fluent UI
+System Icons at Segoe's code points. A new icon needs a row in `tools/icons/fluent-mac.tsv` and a
+run of `tools/icons/make_mac_font.py`. **Check** (`icon-mac-font`, on every platform): that font maps
+every icon, and "m", without which GPUI on macOS skips a font.
 
 ## Open items found when the guardrails were added
 
