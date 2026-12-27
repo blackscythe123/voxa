@@ -344,8 +344,10 @@ fn reconnect() {
     log(&format!("input method: open apps reconnected (now {now:?})"));
 }
 
-/// Hand the text to the app in front. One that hasn't connected yet is reconnected and asked again,
-/// once: nothing was typed by the first try.
+/// Hand the text to the app in front. One that hasn't connected yet is reconnected in the
+/// background, once, and this dictation is copied: the next one is typed. This runs on the UI
+/// thread, inside the paste, so it never waits for the reconnect (waiting froze the strip, Esc and
+/// the shortcut for 3 to 15 s). Only an app still not connected after that is told to reopen.
 pub fn type_or_reconnect(app: &str, text: &str) -> Result<(), NotTyped> {
     let first = type_into(app, text);
     if first != Err(NotTyped::AppNotConnected) {
@@ -358,17 +360,8 @@ pub fn type_or_reconnect(app: &str, text: &str) -> Result<(), NotTyped> {
         }
         tried.push(app.to_string());
     }
-    let (tx, rx) = std::sync::mpsc::channel();
-    let _ = worker().send(Job::Reconnect(tx));
-    let _ = rx.recv_timeout(Duration::from_secs(3));
-    for _ in 0..6 {
-        std::thread::sleep(Duration::from_millis(150));
-        let again = type_into(app, text);
-        if again != Err(NotTyped::AppNotConnected) {
-            return again;
-        }
-    }
-    first
+    let _ = worker().send(Job::Reconnect(std::sync::mpsc::channel().0));
+    Err(NotTyped::Reconnecting)
 }
 
 fn turn_off() {
@@ -387,12 +380,13 @@ fn running() -> bool {
 }
 
 /// What the process at the other end must be signed as: by whoever signed this one, with the bundle
-/// id `peer`. The same rule as fromVoxa in the input method.
+/// id `peer`. The same rule as fromVoxa in the input method. An ad hoc signed Voxa (a test build)
+/// trusts nobody: anyone can ad hoc sign a program with Voxa's bundle id, so a bundle id alone would
+/// let any local program receive dictations, or make the input method type into any app.
 fn peer_requirement(mine: &str, own: &str, peer: &str) -> Option<String> {
     let (own, peer) = (format!("identifier \"{own}\""), format!("identifier \"{peer}\""));
     if mine.contains("cdhash") {
-        // Ad hoc signed (a test build): there is no signer to compare, only the bundle id.
-        Some(peer)
+        None
     } else {
         mine.contains(&own).then(|| mine.replace(&own, &peer))
     }
@@ -473,7 +467,7 @@ mod tests {
             peer_requirement(signed, own, peer).unwrap(),
             "identifier \"app.voxa.desktop.inputmethod.Voxa\" and certificate leaf = H\"234169958ff154d6df322bce8b16df1a85e9c40c\""
         );
-        assert_eq!(peer_requirement("cdhash H\"aa\" or cdhash H\"bb\"", own, peer).unwrap(), format!("identifier \"{peer}\""));
+        assert_eq!(peer_requirement("cdhash H\"aa\" or cdhash H\"bb\"", own, peer), None, "an ad hoc build trusts nobody: a bundle id alone can be faked");
         assert_eq!(peer_requirement("anchor apple", own, peer), None, "an unknown rule trusts nobody");
         // Both sides swap the same way.
         let c = include_str!("../../macos/input-method/main.m");
@@ -525,6 +519,27 @@ mod tests {
         // macOS drops its question while System Settings is open.
         let on = body("fn turn_on");
         assert!(on.contains("if ask {") && on.contains("close_settings()"));
+    }
+
+    /// Review of PR 10. The paste runs on the UI thread, so typing never waits there; an ad hoc build
+    /// trusts no peer, on either side; a second input method never takes the live one's socket; and
+    /// "no text field" is never reported as "reopen this app" for an app opened after it started.
+    #[test]
+    fn typing_never_blocks_and_trusts_only_a_signed_voxa() {
+        let me = include_str!("mac_typing.rs").replace("\r\n", "\n");
+        let t = &me[me.find("\npub fn type_or_reconnect(").unwrap()..];
+        let t = &t[..t.find("\n}\n").unwrap()];
+        assert!(!t.contains("recv_timeout") && !t.contains("sleep("), "type_or_reconnect waits on the UI thread");
+        assert!(t.contains("Err(NotTyped::Reconnecting)"));
+        let m = include_str!("../../macos/input-method/main.m").replace("\r\n", "\n");
+        assert!(m.contains("if ([rule containsString:@\"cdhash\"]) rule = nil;"), "the input method trusts an ad hoc peer");
+        let main = &m[m.find("int main(").unwrap()..];
+        assert!(main.find("if (!server)").unwrap() < main.find("listenAt(host)").unwrap(), "the socket is taken before the server is known to run");
+        let listen = &m[m.find("static int listenAt(").unwrap()..];
+        let listen = &listen[..listen.find("\n}\n").unwrap()];
+        assert!(listen.find("connect(").unwrap() < listen.find("unlink(").unwrap(), "a live socket is unlinked");
+        let answer = &m[m.find("static NSString *answer(").unwrap()..];
+        assert!(answer.contains("if (!field) return [connected containsObject:app] || !openedBefore(app) ? @\"nofield\" : @\"new\";"));
     }
 
     /// The dictation is never logged, by either side.

@@ -21,6 +21,7 @@ static const NSUInteger LONGEST = 4 * 1024 * 1024;
 @end
 static __weak VoxaInputController *active;
 static NSMutableSet<NSString *> *connected; // apps that have talked to this input method
+static NSDate *started; // when this input method started
 
 @implementation VoxaInputController
 - (void)activateServer:(id)sender {
@@ -54,8 +55,9 @@ static BOOL fromVoxa(int fd, NSString *host) {
         NSString *own = [NSString stringWithFormat:@"identifier \"%@\"", NSBundle.mainBundle.bundleIdentifier];
         NSString *theirs = [NSString stringWithFormat:@"identifier \"%@\"", host];
         NSString *rule = (__bridge NSString *)text;
-        // Ad hoc signed (a test build): there is no signer to compare, only the bundle id.
-        if ([rule containsString:@"cdhash"]) rule = theirs;
+        // Ad hoc signed (a test build): no signer to compare, and anyone can ad hoc sign a program
+        // with Voxa's bundle id, so nobody is trusted (it would type into any app for any program).
+        if ([rule containsString:@"cdhash"]) rule = nil;
         else if ([rule containsString:own]) rule = [rule stringByReplacingOccurrencesOfString:own withString:theirs];
         else rule = nil;
         ok = rule && SecRequirementCreateWithString((__bridge CFStringRef)rule, kSecCSDefaultFlags, &wanted) == errSecSuccess &&
@@ -70,6 +72,16 @@ static BOOL fromVoxa(int fd, NSString *host) {
     return ok;
 }
 
+// Whether `app` was already running when this input method started: only such an app can need a
+// reconnect. One opened later connects by itself the first time a text field in it gets the cursor.
+static BOOL openedBefore(NSString *app) {
+    if (!app.length) return NO;
+    for (NSRunningApplication *one in [NSRunningApplication runningApplicationsWithBundleIdentifier:app]) {
+        if (one.launchDate && [one.launchDate compare:started] == NSOrderedAscending) return YES;
+    }
+    return NO;
+}
+
 // typed: done. elsewhere: the cursor is in another app. nofield: no text field has the cursor.
 // new: that, and the app in front hasn't talked to this input method (it was open before it).
 static NSString *answer(NSString *message) {
@@ -77,7 +89,7 @@ static NSString *answer(NSString *message) {
     if (!cut.length) return @"bad";
     NSString *app = [message substringToIndex:cut.location], *text = [message substringFromIndex:cut.location + 1];
     id<IMKTextInput> field = active.client;
-    if (!field) return [connected containsObject:app] ? @"nofield" : @"new";
+    if (!field) return [connected containsObject:app] || !openedBefore(app) ? @"nofield" : @"new";
     // Only into the app the words are for: the user may have moved to another one meanwhile.
     if (!app.length || ![app isEqual:[field bundleIdentifier]]) return [connected containsObject:app] ? @"elsewhere" : @"new";
     if (text.length) [field insertText:text replacementRange:NSMakeRange(NSNotFound, NSNotFound)];
@@ -111,6 +123,14 @@ static int listenAt(NSString *host) {
     NSString *path = [@(folder) stringByAppendingPathComponent:[host stringByAppendingString:@".type"]];
     if (strlcpy(at.sun_path, path.fileSystemRepresentation, sizeof at.sun_path) >= sizeof at.sun_path) return -1;
     int fd = socket(AF_UNIX, SOCK_STREAM, 0);
+    if (fd < 0) return -1;
+    // Another copy already answers there: never take its socket away (it would keep running, unreachable).
+    if (connect(fd, (struct sockaddr *)&at, sizeof at) == 0) {
+        close(fd);
+        return -1;
+    }
+    close(fd);
+    fd = socket(AF_UNIX, SOCK_STREAM, 0);
     unlink(at.sun_path);
     if (fd < 0 || bind(fd, (struct sockaddr *)&at, sizeof at) != 0 || chmod(at.sun_path, 0600) != 0 || listen(fd, 4) != 0) return -1;
     return fd;
@@ -165,10 +185,13 @@ int main(int count, char **words) {
         if (![own hasSuffix:SUFFIX]) return 1;
         NSString *host = [own substringToIndex:own.length - SUFFIX.length];
         connected = [NSMutableSet set];
+        started = [NSDate date];
         static IMKServer *server;
         server = [[IMKServer alloc] initWithName:[NSBundle.mainBundle objectForInfoDictionaryKey:@"InputMethodConnectionName"] bundleIdentifier:own];
+        // The server first: a second copy whose server can't start must not touch the socket.
+        if (!server) return 1;
         int fd = listenAt(host);
-        if (!server || fd < 0) {
+        if (fd < 0) {
             NSLog(@"Voxa input method could not start (server %d, socket %d)", server != nil, fd);
             return 1;
         }

@@ -225,8 +225,10 @@ pub enum Typing {
     /// This Voxa has no input method (Windows, a build without it).
     Unavailable,
     /// Not turned on in macOS.
+    #[cfg_attr(not(target_os = "macos"), allow(dead_code))] // only macOS has the input method
     Off,
     /// Turned on in Keyboard settings, not running yet.
+    #[cfg_attr(not(target_os = "macos"), allow(dead_code))] // only macOS has the input method
     Ready,
     On,
 }
@@ -240,6 +242,10 @@ pub enum NotTyped {
     NoField,
     /// The app in front was open before the input method and hasn't noticed it.
     AppNotConnected,
+    /// The same, the first time: it is being reconnected in the background, so this dictation is
+    /// copied and the next one is typed. Never a reason to quit and reopen the app.
+    #[cfg_attr(not(target_os = "macos"), allow(dead_code))] // only macOS has the input method
+    Reconnecting,
     Failed,
 }
 
