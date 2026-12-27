@@ -159,7 +159,7 @@ def fingerprint(root: Path) -> str:
         part(pin, ",".join(sorted(set(ORT_VERSION.findall(p.read_text(encoding="utf-8", errors="replace"))))).encode() if p.is_file() else b"")
     td = root / TEXTS_DIR
     if td.is_dir():
-        for p in sorted(td.iterdir()):
+        for p in sorted(td.iterdir(), key=lambda p: p.name):  # by name: a Windows path sorts case-insensitively
             if p.is_file():
                 part(f"{TEXTS_DIR}/{p.name}", _norm(p.read_bytes()))
     return h.hexdigest()

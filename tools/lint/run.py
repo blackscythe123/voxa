@@ -143,6 +143,12 @@ def main_self_test() -> int:
         if abs(r - want) > 0.05:
             ok = False
             print(f"FAIL contrast ratio #{fg:06X} on #{bg:06X} = {r:.2f}, expected {want}")
+    # The licence fingerprint is the same on every OS: licence texts are taken in byte order of their
+    # names. Sorting Path objects is case-insensitive on Windows, so a lowercase name (the Fluent icons
+    # licence, PR 10) gave Windows another fingerprint than Linux CI and the Mac.
+    if "sorted(td.iterdir(), key=lambda p: p.name)" not in (HERE / "voxa_lint" / "licences.py").read_text(encoding="utf-8"):
+        ok = False
+        print("FAIL licences: the fingerprint sorts licence texts by path, which is case-insensitive on Windows")
     print(f"self-test: {'pass' if ok else 'FAIL'} ({sum(got.values())} fixture violations across {len(rules)} rules)")
     return 0 if ok else 1
 

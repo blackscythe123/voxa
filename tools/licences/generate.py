@@ -120,7 +120,7 @@ def rust_libraries(texts: Texts) -> dict[tuple[str, str, str], dict]:
 
 def crate_texts(p: dict, texts: Texts) -> list[int]:
     d = Path(p["manifest_path"]).parent
-    files = sorted(f for f in d.iterdir() if f.is_file() and LICENCE_FILE.match(f.name))
+    files = sorted((f for f in d.iterdir() if f.is_file() and LICENCE_FILE.match(f.name)), key=lambda f: f.name)
     if p.get("license_file"):
         lf = (d / p["license_file"]).resolve()
         if lf.is_file() and lf not in [f.resolve() for f in files]:
@@ -128,7 +128,7 @@ def crate_texts(p: dict, texts: Texts) -> list[int]:
     # A LICENSES/ folder (REUSE layout).
     for sub in ("LICENSES", "licenses", "license"):
         if (d / sub).is_dir():
-            files += sorted(f for f in (d / sub).iterdir() if f.is_file())
+            files += sorted((f for f in (d / sub).iterdir() if f.is_file()), key=lambda f: f.name)
     ids = [texts.add(f.read_text(encoding="utf-8", errors="replace")) for f in files]
     if not ids:
         expr = p["license"] or ""
